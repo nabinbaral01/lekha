@@ -5,6 +5,7 @@ import { parse, zBsDate } from '../common/zod';
 import { ReportsService } from './reports.service';
 
 const rangeQuery = z.object({ fy: z.string().uuid(), from: zBsDate.optional(), to: zBsDate.optional() });
+const ledgerQuery = rangeQuery.extend({ account: z.string().uuid().optional() });
 
 @Controller('reports')
 export class ReportsController {
@@ -22,6 +23,35 @@ export class ReportsController {
   consolidatedCashBook(@CurrentActor() a: Actor, @Query() q: unknown) {
     const p = parse(rangeQuery, q);
     return this.svc.cashBook(a, null, p.fy, p.from, p.to);
+  }
+
+  /** साधारण खाता of one fund; optional `account` narrows it to a single account. */
+  @Get('general-ledger/:fundId')
+  generalLedger(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Query() q: unknown) {
+    const p = parse(ledgerQuery, q);
+    return this.svc.generalLedger(a, fundId, p.fy, p.from, p.to, p.account);
+  }
+
+  /** साधारण खाता of all funds together. */
+  @Roles('SUPER_ADMIN', 'AUDITOR')
+  @Get('general-ledger')
+  consolidatedLedger(@CurrentActor() a: Actor, @Query() q: unknown) {
+    const p = parse(ledgerQuery, q);
+    return this.svc.generalLedger(a, null, p.fy, p.from, p.to, p.account);
+  }
+
+  @Get('trial-balance/:fundId')
+  trialBalance(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Query() q: unknown) {
+    const p = parse(rangeQuery, q);
+    return this.svc.trialBalance(a, fundId, p.fy, p.from, p.to);
+  }
+
+  /** परीक्षण मौज्दात of all funds together. */
+  @Roles('SUPER_ADMIN', 'AUDITOR')
+  @Get('trial-balance')
+  consolidatedTrialBalance(@CurrentActor() a: Actor, @Query() q: unknown) {
+    const p = parse(rangeQuery, q);
+    return this.svc.trialBalance(a, null, p.fy, p.from, p.to);
   }
 
   @Get('budget-statement/:fundId')

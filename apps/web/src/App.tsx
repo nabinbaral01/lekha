@@ -8,6 +8,7 @@ import { VoucherList, VoucherView } from './pages/Vouchers';
 import { BudgetStatement, CashBook, ConsolidatedCashBook, FundDashboard, NextPhase, TdsPage } from './pages/Reports';
 import Admin, { AuditPage } from './pages/Admin';
 import IncomePage from './pages/Income';
+import { ConsolidatedGeneralLedger, ConsolidatedTabs, ConsolidatedTrialBalance, GeneralLedger, TrialBalance } from './pages/Ledger';
 
 export default function App() {
   const { user, loading, can } = useSession();
@@ -26,13 +27,21 @@ export default function App() {
           <Route path="vouchers" element={<VoucherList />} />
           <Route path="vouchers/:id" element={<VoucherView />} />
           <Route path="cash-book" element={<CashBook />} />
+          <Route path="general-ledger" element={<GeneralLedger />} />
+          <Route path="trial-balance" element={<TrialBalance />} />
           <Route path="budget-statement" element={<BudgetStatement />} />
           <Route path="tds" element={<TdsPage />} />
           <Route path="budget-ledger" element={<NextPhase titleKey="nav.budgetLedger" />} />
           <Route path="advance" element={<NextPhase titleKey="nav.advance" />} />
           <Route path="reports" element={<NextPhase titleKey="nav.reports" />} />
         </Route>
-        {(can.admin || user.role === 'AUDITOR') && <Route path="consolidated" element={<ConsolidatedCashBook />} />}
+        {(can.admin || user.role === 'AUDITOR') && (
+          <>
+            <Route path="consolidated" element={<><ConsolidatedTabs /><ConsolidatedCashBook /></>} />
+            <Route path="consolidated/general-ledger" element={<ConsolidatedGeneralLedger />} />
+            <Route path="consolidated/trial-balance" element={<ConsolidatedTrialBalance />} />
+          </>
+        )}
         {(can.admin || user.role === 'AUDITOR') && <Route path="audit" element={<AuditPage />} />}
         {can.admin && <Route path="admin" element={<Admin />} />}
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -3,7 +3,7 @@ const ne = {
   app: { title: 'लेखा प्रणाली', tagline: 'सरकारी नगद आधारित लेखा प्रणाली' },
   nav: {
     home: 'गृहपृष्ठ', INTERNAL: 'आन्तरिक', GRANT: 'अनुदान', CAPITAL: 'पूँजीगत खर्च', RECURRENT: 'चालु खर्च', INCOME: 'आम्दानी',
-    dashboard: 'ड्यासबोर्ड', voucherEntry: 'भौचर प्रविष्टि', voucherList: 'भौचर सूची', cashBook: 'बैंक नगदी किताब', budgetLedger: 'बजेट खाता',
+    dashboard: 'ड्यासबोर्ड', voucherEntry: 'भौचर प्रविष्टि', voucherList: 'भौचर सूची', cashBook: 'बैंक नगदी किताब', generalLedger: 'साधारण खाता', trialBalance: 'परीक्षण मौज्दात', budgetLedger: 'बजेट खाता',
     advance: 'पेस्की', tax: 'कर (TDS)', budgetStatement: 'हिसाब विवरण', reports: 'प्रतिवेदन', admin: 'सेटिङ', audit: 'लेखाजोखा अभिलेख (Audit)',
     consolidated: 'सबै कोष (एकीकृत)', logout: 'बाहिर निस्कनुहोस्',
   },
@@ -59,6 +59,12 @@ const ne = {
     title: 'बैंक नगदी किताब', opening: 'मौज्दात जिम्मेवारी', desc: 'विवरण', cash: 'नगद मौज्दात', bank: 'बैंक', debit: 'डेबिट', credit: 'क्रेडिट', cheque: 'चेक नं.', balance: 'बाँकी',
     budgetExp: 'बजेट खर्च', advance: 'पेस्की', given: 'दिएको', settled: 'फर्छ्यौट', misc: 'विविध', monthTotal: 'मासिक जम्मा', carried: 'आगामी महिना सारेको मौज्दात', yearTotal: 'वार्षिक जम्मा',
     accountsHead: 'लेखा प्रमुख', officeHead: 'कार्यालय प्रमुख', closing: 'अन्तिम मौज्दात',
+  },
+  ledger: {
+    glTitle: 'साधारण खाता (General Ledger)', tbTitle: 'परीक्षण मौज्दात (Trial Balance)', account: 'खाता/शीर्षक', allAccounts: 'सबै खाता', grandTotal: 'कुल जम्मा', dr: 'डे.', cr: 'क्रे.',
+    sn: 'क्र.सं.', opening: 'सुरु मौज्दात', period: 'यस अवधिको कारोबार', closing: 'अन्तिम मौज्दात', accumulated: 'अघिल्लो वर्षबाट सारेको कोष (सञ्चित कोष)',
+    balanced: 'डेबिट र क्रेडिट जम्मा बराबर छ।', notBalanced: 'डेबिट र क्रेडिट जम्मा बराबर छैन — भौचर जाँच गर्नुहोस्।',
+    kind: { EXPENSE: 'खर्च शीर्षक', BANK: 'बैंक', CASH: 'नगद', TDS_PAYABLE: 'कर कट्टी तिर्न बाँकी', ADVANCE: 'पेस्की', DEPOSIT: 'धरौटी', REVENUE: 'आम्दानी', OTHER: 'अन्य' },
   },
   statement: { title: 'हिसाब विवरण', expDesc: 'खर्च विवरण', allocated: 'विनियोजित रु.', spent: 'जम्मा खर्च रु.', saving: 'बचत रु.', district: 'जिल्ला', titleFor: '{{nature}} हिसाब विवरण' },
   tds: { pendingTitle: 'जम्मा गर्न बाँकी कर कट्टी', deposit: 'कर जम्मा भौचर बनाउनुहोस्', selected: 'छानिएको', voucher: 'भौचर', gross: 'कुल रकम', depositing: 'जम्मा प्रक्रियामा', eftRef: 'राजस्व जम्मा संकेत नं.' },

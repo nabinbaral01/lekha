@@ -5,7 +5,7 @@ const en: typeof ne = {
   app: { title: 'Accounting System', tagline: 'Government cash-basis accounting' },
   nav: {
     home: 'Home', INTERNAL: 'Internal', GRANT: 'Grant', CAPITAL: 'Capital expenditure', RECURRENT: 'Recurrent expenditure', INCOME: 'Income',
-    dashboard: 'Dashboard', voucherEntry: 'Voucher Entry', voucherList: 'Voucher List', cashBook: 'Bank-Cash Book', budgetLedger: 'Budget Ledger',
+    dashboard: 'Dashboard', voucherEntry: 'Voucher Entry', voucherList: 'Voucher List', cashBook: 'Bank-Cash Book', generalLedger: 'General Ledger', trialBalance: 'Trial Balance', budgetLedger: 'Budget Ledger',
     advance: 'Advance', tax: 'Tax (TDS)', budgetStatement: 'Budget Statement', reports: 'Reports', admin: 'Settings', audit: 'Audit Trail',
     consolidated: 'All funds (consolidated)', logout: 'Log out',
   },
@@ -61,6 +61,12 @@ const en: typeof ne = {
     title: 'Bank-Cash Book', opening: 'Opening balance', desc: 'Description', cash: 'Cash balance', bank: 'Bank', debit: 'Debit', credit: 'Credit', cheque: 'Cheque no.', balance: 'Balance',
     budgetExp: 'Budget expense', advance: 'Advance', given: 'Given', settled: 'Settled', misc: 'Miscellaneous', monthTotal: 'Month total', carried: 'Balance carried forward', yearTotal: 'Year total',
     accountsHead: 'Head of Accounts', officeHead: 'Office Chief', closing: 'Closing balance',
+  },
+  ledger: {
+    glTitle: 'General Ledger', tbTitle: 'Trial Balance', account: 'Account / head', allAccounts: 'All accounts', grandTotal: 'Grand total', dr: 'Dr', cr: 'Cr',
+    sn: 'S.N.', opening: 'Opening balance', period: 'Transactions in period', closing: 'Closing balance', accumulated: 'Accumulated fund brought forward',
+    balanced: 'Debit and credit totals agree.', notBalanced: 'Debit and credit totals do not agree — check the vouchers.',
+    kind: { EXPENSE: 'Expense head', BANK: 'Bank', CASH: 'Cash', TDS_PAYABLE: 'TDS payable', ADVANCE: 'Advance', DEPOSIT: 'Deposit', REVENUE: 'Income', OTHER: 'Other' },
   },
   statement: { title: 'Budget Statement', expDesc: 'Expense description', allocated: 'Appropriated Rs.', spent: 'Total spent Rs.', saving: 'Saving Rs.', district: 'District', titleFor: '{{nature}} budget statement' },
   tds: { pendingTitle: 'TDS withheld, not yet deposited', deposit: 'Create tax-deposit voucher', selected: 'Selected', voucher: 'Voucher', gross: 'Gross', depositing: 'Deposit in process', eftRef: 'Revenue deposit ref.' },

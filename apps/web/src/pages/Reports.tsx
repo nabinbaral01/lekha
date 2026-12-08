@@ -37,7 +37,7 @@ export function PrintFooter() {
   );
 }
 
-function ReportHeader({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
+export function ReportHeader({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   const { meta, fy } = useSession();
   const { name, digits, lang } = useFmt();
   const { t } = useTranslation();
@@ -53,7 +53,7 @@ function ReportHeader({ title, sub }: { title: ReactNode; sub?: ReactNode }) {
   );
 }
 
-function RangeFilter({ from, to, setFrom, setTo }: { from: string; to: string; setFrom: (s: string) => void; setTo: (s: string) => void }) {
+export function RangeFilter({ from, to, setFrom, setTo }: { from: string; to: string; setFrom: (s: string) => void; setTo: (s: string) => void }) {
   const { t } = useTranslation();
   const { fy } = useSession();
   return (
@@ -73,7 +73,7 @@ function RangeFilter({ from, to, setFrom, setTo }: { from: string; to: string; s
   );
 }
 
-const range = (from: string, to: string) => `${from ? `&from=${from}` : ''}${to ? `&to=${to}` : ''}`;
+export const range = (from: string, to: string) => `${from ? `&from=${from}` : ''}${to ? `&to=${to}` : ''}`;
 
 interface CBRow {
   voucherId: string; number: number; dateBs: string; narration: string; chequeNo: string; fund: { source: string; nature: string };

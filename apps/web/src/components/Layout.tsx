@@ -119,6 +119,8 @@ const TABS = [
   ['vouchers/new', 'voucherEntry'],
   ['vouchers', 'voucherList'],
   ['cash-book', 'cashBook'],
+  ['general-ledger', 'generalLedger'],
+  ['trial-balance', 'trialBalance'],
   ['budget-ledger', 'budgetLedger'],
   ['advance', 'advance'],
   ['tds', 'tax'],

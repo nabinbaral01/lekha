@@ -8,6 +8,6 @@ export default defineConfig({
     // Use the shared accounting core from source: the browser previews with the exact same maths as the server.
     alias: { '@pa/core': fileURLToPath(new URL('../../packages/core/src/index.ts', import.meta.url)) },
   },
-  server: { port: 5173, proxy: { '/api': 'http://localhost:3000' } },
+  server: { port: 5173, proxy: { '/api': process.env.API_URL ?? 'http://localhost:3000' } },
   build: { outDir: 'dist', sourcemap: false },
 });

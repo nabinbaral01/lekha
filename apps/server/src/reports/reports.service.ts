@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { CashBookColumns, cashBookColumns, parseBs } from '@pa/core';
 import { PrismaService } from '../prisma.service';
 import type { Actor } from '../common/actor';
@@ -175,6 +176,130 @@ export class ReportsService {
       heads: heads.map((h) => ({ id: h.id, code: h.code, nameNe: h.nameNe, nameEn: h.nameEn, active: h.active, received: received.get(h.id) ?? 0n, pending: pending.get(h.id) ?? 0n })),
       totals: { received: sum(received), pending: sum(pending) },
       vouchers: rows,
+    };
+  }
+
+  /**
+   * Balance of every account at the start of the period: opening balances (मौज्दात जिम्मेवारी) plus
+   * approved movements before `fromAd`. DR positive. fundId null = all funds.
+   */
+  private async periodOpenings(fiscalYearId: string, fundId: string | null, fromAd?: Date) {
+    const open = await openings(this.prisma, fiscalYearId, fundId);
+    if (fromAd) {
+      const before = await netByAccount(this.prisma, fiscalYearId, fundId, { toAd: new Date(fromAd.getTime() - 86400000) });
+      for (const [id, n] of before) open.set(id, (open.get(id) ?? 0n) + n);
+    }
+    return open;
+  }
+
+  private async accountsById(orgId: string, ids: Iterable<string>) {
+    const accounts = await this.prisma.ledgerAccount.findMany({ where: { orgId, id: { in: [...ids] } } });
+    const kindOrder = ['BANK', 'CASH', 'ADVANCE', 'DEPOSIT', 'TDS_PAYABLE', 'REVENUE', 'EXPENSE', 'OTHER'];
+    return accounts.sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind) || a.sortOrder - b.sortOrder || a.code.localeCompare(b.code) || a.activityNo.localeCompare(b.activityNo));
+  }
+
+  /**
+   * साधारण खाता (General Ledger). Every line of every APPROVED (posted) voucher is a ledger entry,
+   * grouped by account in date order, with opening balance, running balance and closing balance.
+   * Derived from the voucher lines themselves, so it can never drift from the vouchers.
+   */
+  async generalLedger(actor: Actor, fundId: string | null, fiscalYearId: string, fromBs?: string, toBs?: string, accountId?: string) {
+    const { fy, fund } = await this.scope(actor, fundId, fiscalYearId);
+    const fromAd = fromBs ? adDate(fromBs) : undefined;
+    const toAd = toBs ? adDate(toBs) : undefined;
+    const open = await this.periodOpenings(fy.id, fundId, fromAd);
+    const lines = await this.prisma.voucherLine.findMany({
+      where: {
+        ...(accountId ? { accountId } : {}),
+        voucher: {
+          orgId: actor.orgId, fiscalYearId: fy.id, status: 'APPROVED', ...(fundId ? { fundId } : {}),
+          dateAd: { ...(fromAd ? { gte: fromAd } : {}), ...(toAd ? { lte: toAd } : {}) },
+        },
+      },
+      include: { voucher: { select: { id: true, number: true, dateBs: true, narration: true, type: true, fund: { select: { source: true, nature: true } } } } },
+      orderBy: [{ voucher: { dateAd: 'asc' } }, { voucher: { number: 'asc' } }, { lineNo: 'asc' }],
+    });
+    const ids = new Set(lines.map((l) => l.accountId));
+    for (const [id, amt] of open) if (amt !== 0n && (!accountId || id === accountId)) ids.add(id);
+    const accounts = await this.accountsById(actor.orgId, ids);
+
+    const byAccount = new Map<string, typeof lines>();
+    for (const l of lines) byAccount.set(l.accountId, [...(byAccount.get(l.accountId) ?? []), l]);
+    let gDr = 0n;
+    let gCr = 0n;
+    const ledgers = accounts.map((a) => {
+      const opening = open.get(a.id) ?? 0n;
+      let bal = opening;
+      let dr = 0n;
+      let cr = 0n;
+      const entries = (byAccount.get(a.id) ?? []).map((l) => {
+        const debit = l.side === 'DR' ? l.amount : 0n;
+        const credit = l.side === 'CR' ? l.amount : 0n;
+        dr += debit;
+        cr += credit;
+        bal += debit - credit;
+        return {
+          lineId: l.id, voucherId: l.voucher.id, number: l.voucher.number, dateBs: l.voucher.dateBs, narration: l.voucher.narration,
+          voucherType: l.voucher.type, fund: l.voucher.fund, activityNo: l.activityNo, debit, credit, balance: bal,
+        };
+      });
+      gDr += dr;
+      gCr += cr;
+      return { account: { id: a.id, kind: a.kind, code: a.code, activityNo: a.activityNo, nameNe: a.nameNe, nameEn: a.nameEn }, opening, entries, totals: { debit: dr, credit: cr }, closing: bal };
+    });
+    return { fiscalYear: { id: fy.id, code: fy.code }, fund, fromBs: fromBs ?? null, toBs: toBs ?? null, ledgers, totals: { debit: gDr, credit: gCr } };
+  }
+
+  /**
+   * परीक्षण मौज्दात (Trial Balance): opening, period debit/credit and closing balance of every account.
+   * Opening balances of bank/cash have no voucher counterpart, so they are balanced by one computed
+   * row, "अघिल्लो वर्षबाट सारेको कोष" (accumulated fund brought forward) = −Σ opening balances.
+   */
+  async trialBalance(actor: Actor, fundId: string | null, fiscalYearId: string, fromBs?: string, toBs?: string) {
+    const { fy, fund } = await this.scope(actor, fundId, fiscalYearId);
+    const fromAd = fromBs ? adDate(fromBs) : undefined;
+    const toAd = toBs ? adDate(toBs) : undefined;
+    const open = await this.periodOpenings(fy.id, fundId, fromAd);
+    const rows = await this.prisma.$queryRaw<{ accountId: string; dr: bigint; cr: bigint }[]>`
+      SELECT l."accountId",
+        SUM(CASE WHEN l.side = 'DR' THEN l.amount ELSE 0 END)::bigint AS dr,
+        SUM(CASE WHEN l.side = 'CR' THEN l.amount ELSE 0 END)::bigint AS cr
+      FROM "VoucherLine" l JOIN "Voucher" v ON v.id = l."voucherId"
+      WHERE v.status = 'APPROVED' AND v."orgId" = ${actor.orgId} AND v."fiscalYearId" = ${fy.id}
+        ${fundId ? Prisma.sql`AND v."fundId" = ${fundId}` : Prisma.empty}
+        ${fromAd ? Prisma.sql`AND v."dateAd" >= ${fromAd}` : Prisma.empty}
+        ${toAd ? Prisma.sql`AND v."dateAd" <= ${toAd}` : Prisma.empty}
+      GROUP BY l."accountId"`;
+    const move = new Map(rows.map((r) => [r.accountId, { dr: BigInt(r.dr), cr: BigInt(r.cr) }]));
+    const ids = new Set([...move.keys(), ...[...open].filter(([, v]) => v !== 0n).map(([k]) => k)]);
+    const accounts = await this.accountsById(actor.orgId, ids);
+
+    const split = (n: bigint) => ({ dr: n > 0n ? n : 0n, cr: n < 0n ? -n : 0n });
+    const t = { openDr: 0n, openCr: 0n, debit: 0n, credit: 0n, closeDr: 0n, closeCr: 0n };
+    const out = accounts.map((a, i) => {
+      const o = open.get(a.id) ?? 0n;
+      const m = move.get(a.id) ?? { dr: 0n, cr: 0n };
+      const c = o + m.dr - m.cr;
+      const os = split(o);
+      const cs = split(c);
+      t.openDr += os.dr; t.openCr += os.cr; t.debit += m.dr; t.credit += m.cr; t.closeDr += cs.dr; t.closeCr += cs.cr;
+      return {
+        sn: i + 1, accountId: a.id, kind: a.kind, code: a.code, activityNo: a.activityNo, nameNe: a.nameNe, nameEn: a.nameEn,
+        openDr: os.dr, openCr: os.cr, debit: m.dr, credit: m.cr, closeDr: cs.dr, closeCr: cs.cr,
+      };
+    });
+    // Accumulated fund: balances the opening balances (it does not move during the year).
+    const netOpen = [...open.values()].reduce((s, v) => s + v, 0n);
+    let accumulated = null;
+    if (netOpen !== 0n) {
+      const s = split(-netOpen);
+      accumulated = { openDr: s.dr, openCr: s.cr, debit: 0n, credit: 0n, closeDr: s.dr, closeCr: s.cr };
+      t.openDr += s.dr; t.openCr += s.cr; t.closeDr += s.dr; t.closeCr += s.cr;
+    }
+    return {
+      fiscalYear: { id: fy.id, code: fy.code }, fund, fromBs: fromBs ?? null, toBs: toBs ?? null,
+      rows: out, accumulated, totals: t,
+      balanced: t.openDr === t.openCr && t.debit === t.credit && t.closeDr === t.closeCr,
     };
   }
 
