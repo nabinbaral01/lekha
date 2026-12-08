@@ -14,4 +14,7 @@ run('npx prisma generate --schema apps/server/prisma/schema.prisma');
 run('npm run build -w @pa/server');
 run('npm run build -w @pa/web');
 run('npx prisma migrate deploy --schema apps/server/prisma/schema.prisma', { DATABASE_URL: direct });
-run('npx ts-node --transpile-only apps/server/prisma/seed-demo.ts', { DATABASE_URL: direct });
+// SEED_MODE=fresh: a clean installation (organisation, funds, chart of accounts, one Super Admin; no demo
+// vouchers, balances or payees). Admin password from SEED_ADMIN_PASSWORD. Default: demo data. Both are idempotent.
+const seed = process.env.SEED_MODE === 'fresh' ? 'seed.ts' : 'seed-demo.ts';
+run(`npx ts-node --transpile-only apps/server/prisma/${seed}`, { DATABASE_URL: direct });
