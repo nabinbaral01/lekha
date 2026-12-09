@@ -142,8 +142,8 @@ export default function VoucherEntry() {
   }, [lines]);
 
   const head = heads.data?.find((x) => x.id === pay.expenseAccountId);
-  // A fund whose source has its own heads (e.g. the अनुदान programme) lists only those; otherwise only
-  // heads with a budget this year; otherwise all. The checkbox shows everything.
+  // When the fund has its own heads (e.g. the अनुदान programme) or a budget, list only heads that are
+  // its own or have a budget this year; otherwise all. The checkbox shows everything.
   const ownHeads = !!heads.data?.some((x) => x.source === fund.source);
   const hasBudget = !!heads.data?.some((x) => parseAmount(x.allocated) !== 0n);
   const narrowed = ownHeads || hasBudget;
@@ -275,7 +275,7 @@ export default function VoucherEntry() {
                   <Combobox
                     // Only this year's programme (heads with a budget) unless the user asks for all heads;
                     // the chosen head always stays in the list.
-                    items={(heads.data ?? []).filter((x) => allHeads || !narrowed || x.id === pay.expenseAccountId || (ownHeads ? x.source === fund.source : parseAmount(x.allocated) !== 0n))}
+                    items={(heads.data ?? []).filter((x) => allHeads || !narrowed || x.id === pay.expenseAccountId || x.source === fund.source || parseAmount(x.allocated) !== 0n)}
                     value={pay.expenseAccountId}
                     onChange={(v) => setPay({ ...pay, expenseAccountId: v })}
                     getKey={(x) => x.id}
