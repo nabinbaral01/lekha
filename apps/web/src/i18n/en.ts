@@ -71,6 +71,9 @@ const en: typeof ne = {
   statement: { title: 'Budget Statement', expDesc: 'Expense description', allocated: 'Appropriated Rs.', spent: 'Total spent Rs.', saving: 'Saving Rs.', district: 'District', titleFor: '{{nature}} budget statement' },
   tds: { pendingTitle: 'TDS withheld, not yet deposited', deposit: 'Create tax-deposit voucher', selected: 'Selected', voucher: 'Voucher', gross: 'Gross', depositing: 'Deposit in process', eftRef: 'Revenue deposit ref.' },
   admin: {
+    excelExport: 'Export to Excel', excelImport: 'Import from Excel', excelRow: 'Excel row', importAction: 'What happens', budgetNow: 'Budget now', budgetNew: 'New budget',
+    importPreview: 'This is what will happen in {{fund}}, FY {{fy}}. Check it and press "Apply" — nothing is saved yet.', importApply: 'Apply', importDone: 'Budget imported from Excel.', 
+    import_create: 'New head + budget', import_rename: 'Rename + budget', import_same: 'Budget only',
     remove: 'Remove', editHead: 'Edit expense head', headDeleted: '"{{name}}" removed.', headHidden: '"{{name}}" was already used, so it was hidden — old vouchers and reports are unchanged.',
     removeHeadMsg: 'Remove "{{name}}"? If it was never used it is deleted; if a voucher or budget already uses it, it is only hidden from the lists.',
     removeSharedHeadMsg: '"{{name}}" is shared by the internal and grant funds — removing it removes it from all funds. Never used: deleted; already used: only hidden from the lists.',
@@ -116,6 +119,8 @@ const en: typeof ne = {
     LINE_AMOUNT_POSITIVE: 'Line {{line}}: amount must be more than zero.',
     LINE_SIDE_INVALID: 'Line {{line}}: choose debit or credit.',
     ACCOUNT_INACTIVE: 'Line {{line}}: "{{account}}" is inactive.',
+    IMPORT_EMPTY: 'No rows found in the Excel file (row 1 is the header).', IMPORT_BAD_FILE: 'This file could not be read — choose an .xlsx (Excel) file.',
+    IMPORT_ROW_INCOMPLETE: 'Code or name is missing.', IMPORT_DUPLICATE_ROW: 'This code/activity no. appears twice in the file.', IMPORT_BELOW_SPENT: 'Budget cannot be set below what is already spent.',
     HEAD_SOURCE_MISMATCH: '"{{account}}" belongs to the other source (internal/grant) and cannot be used in this fund.',
     HEAD_NATURE_MISMATCH: '"{{account}}" does not match this fund (capital heads only in capital funds, recurrent heads only in recurrent funds).',
     PAYMENT_EXPENSE_HEAD_REQUIRED: 'Choose an expense head.',

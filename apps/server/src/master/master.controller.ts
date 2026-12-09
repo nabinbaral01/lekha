@@ -2,7 +2,8 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import { fiscalYearFromStart, isValidPan, todayBs } from '@pa/core';
-import { PrismaService } from '../prisma.service';
+import { PrismaService, type Tx } from '../prisma.service';
+import { allocations } from '../vouchers/ledger';
 import { AuditService } from '../audit/audit.service';
 import { Actor, AllowAuditorWrite, CurrentActor, Roles } from '../common/actor';
 import { parse, zAmount, zBsDate } from '../common/zod';
@@ -341,6 +342,84 @@ export class MasterController {
       for (const e of entries) await this.audit.record(tx, a, 'CREATE', 'BudgetEntry', e.id, undefined, e);
       return entries;
     });
+  }
+
+  /**
+   * Budget from Excel: each row is "this head should have this budget in this fund". A head that does not
+   * exist is created (for this fund's nature and source); a changed name is updated; the budget is brought
+   * to the given amount with a विनियोजन / थप बजेट / बजेट कटौती entry. apply=false only returns the plan.
+   * Everything is applied in one transaction: if any row has an error, nothing is saved.
+   */
+  @Roles('SUPER_ADMIN')
+  @Post('budget-import')
+  async budgetImport(@CurrentActor() a: Actor, @Body() body: unknown) {
+    const p = parse(
+      z.object({
+        fiscalYearId: z.string().uuid(),
+        fundId: z.string().uuid(),
+        apply: z.boolean(),
+        note: str(1000).optional(),
+        rows: z
+          .array(z.object({ line: z.number().int(), code: str(30), activityNo: str(30), nameNe: str(), nameEn: str(), amount: zAmount }))
+          .min(1)
+          .max(1000),
+      }),
+      body,
+    );
+    const note = p.note || 'Excel import';
+    const run = async (tx: Tx, write: boolean) => {
+      const fund = await tx.fund.findFirst({ where: { id: p.fundId, orgId: a.orgId } });
+      const fy = await tx.fiscalYear.findFirst({ where: { id: p.fiscalYearId, orgId: a.orgId } });
+      if (!fund || !fy) throw NotFound();
+      if (fy.closed) throw new AppError('FISCAL_YEAR_CLOSED', { fy: fy.code });
+      const accounts = await tx.ledgerAccount.findMany({ where: { orgId: a.orgId, kind: 'EXPENSE' } });
+      const alloc = await allocations(tx, fy.id, fund.id);
+      const seen = new Set<string>();
+      const plan = [];
+      for (const r of p.rows) {
+        const key = `${r.code}/${r.activityNo}`;
+        const out = { line: r.line, code: r.code, activityNo: r.activityNo, nameNe: r.nameNe, action: 'same' as 'create' | 'rename' | 'same', from: 0n, to: r.amount, error: null as string | null };
+        plan.push(out);
+        if (!r.code || !r.nameNe) { out.error = 'IMPORT_ROW_INCOMPLETE'; continue; }
+        if (r.amount < 0n) { out.error = 'E_AMOUNT_POSITIVE'; continue; }
+        if (seen.has(key)) { out.error = 'IMPORT_DUPLICATE_ROW'; continue; }
+        seen.add(key);
+        let head = accounts.find((h) => h.code === r.code && h.activityNo === r.activityNo);
+        if (head && head.nature !== fund.nature) { out.error = 'HEAD_NATURE_MISMATCH'; continue; }
+        if (head && head.source && head.source !== fund.source) { out.error = 'HEAD_SOURCE_MISMATCH'; continue; }
+        if (!head) out.action = 'create';
+        else if (head.nameNe !== r.nameNe || (r.nameEn && head.nameEn !== r.nameEn)) out.action = 'rename';
+        out.from = head ? (alloc.get(head.id) ?? 0n) : 0n;
+        const diff = r.amount - out.from;
+        if (head && diff < 0n) {
+          const spent = await tx.$queryRaw<{ s: bigint | null }[]>`
+            SELECT SUM(CASE WHEN l.side='DR' THEN l.amount ELSE -l.amount END)::bigint AS s FROM "VoucherLine" l JOIN "Voucher" v ON v.id=l."voucherId"
+            WHERE v.status IN ('APPROVED','SUBMITTED') AND v."fundId"=${fund.id} AND v."fiscalYearId"=${fy.id} AND l."accountId"=${head.id}`;
+          if (r.amount < (spent[0]?.s ?? 0n)) { out.error = 'IMPORT_BELOW_SPENT'; continue; }
+        }
+        if (!write) continue;
+        if (!head) {
+          head = await tx.ledgerAccount.create({ data: { orgId: a.orgId, kind: 'EXPENSE', code: r.code, activityNo: r.activityNo, nameNe: r.nameNe, nameEn: r.nameEn || r.nameNe, nature: fund.nature, source: fund.source } });
+          accounts.push(head);
+          await this.audit.record(tx, a, 'CREATE', 'LedgerAccount', head.id, undefined, head);
+        } else if (out.action === 'rename') {
+          const after = await tx.ledgerAccount.update({ where: { id: head.id }, data: { nameNe: r.nameNe, ...(r.nameEn ? { nameEn: r.nameEn } : {}) } });
+          await this.audit.record(tx, a, 'UPDATE', 'LedgerAccount', head.id, head, after);
+        }
+        if (diff !== 0n) {
+          const type = diff < 0n ? 'REDUCTION' : out.from === 0n ? 'APPROPRIATION' : 'ADDITIONAL';
+          const e = await tx.budgetEntry.create({ data: { fiscalYearId: fy.id, fundId: fund.id, accountId: head.id, type, amount: diff, note, createdById: a.userId } });
+          await this.audit.record(tx, a, 'CREATE', 'BudgetEntry', e.id, undefined, e);
+        }
+      }
+      return plan;
+    };
+    if (!p.apply) return { applied: false, rows: await run(this.prisma, false) };
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await run(tx, false);
+      if (rows.some((r) => r.error)) return { applied: false, rows };
+      return { applied: true, rows: await run(tx, true) };
+    }, { timeout: 60000 });
   }
 
   // ───────── opening balances (मौज्दात जिम्मेवारी) ─────────

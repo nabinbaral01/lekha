@@ -69,6 +69,9 @@ const ne = {
   statement: { title: 'हिसाब विवरण', expDesc: 'खर्च विवरण', allocated: 'विनियोजित रु.', spent: 'जम्मा खर्च रु.', saving: 'बचत रु.', district: 'जिल्ला', titleFor: '{{nature}} हिसाब विवरण' },
   tds: { pendingTitle: 'जम्मा गर्न बाँकी कर कट्टी', deposit: 'कर जम्मा भौचर बनाउनुहोस्', selected: 'छानिएको', voucher: 'भौचर', gross: 'कुल रकम', depositing: 'जम्मा प्रक्रियामा', eftRef: 'राजस्व जम्मा संकेत नं.' },
   admin: {
+    excelExport: 'Excel मा निकाल्नुहोस्', excelImport: 'Excel बाट हाल्नुहोस्', excelRow: 'Excel पङ्क्ति', importAction: 'के हुन्छ', budgetNow: 'हालको बजेट', budgetNew: 'नयाँ बजेट',
+    importPreview: '{{fund}}, आ.व. {{fy}} मा यस्तो हुनेछ। जाँचेर "लागू गर्नुहोस्" थिच्नुहोस् — अहिलेसम्म केही सुरक्षित भएको छैन।', importApply: 'लागू गर्नुहोस्', importDone: 'Excel बाट बजेट लागू भयो।', 
+    import_create: 'नयाँ शीर्षक + बजेट', import_rename: 'नाम परिवर्तन + बजेट', import_same: 'बजेट मात्र',
     remove: 'हटाउनुहोस्', editHead: 'खर्च शीर्षक सम्पादन', headDeleted: '"{{name}}" हटाइयो।', headHidden: '"{{name}}" प्रयोगमा आइसकेकोले लुकाइयो — पुराना भौचर र प्रतिवेदन जस्ताको तस्तै रहन्छन्।',
     removeHeadMsg: '"{{name}}" हटाउने हो? कहिल्यै प्रयोग नभएको भए पूरै मेटिन्छ; भौचर/बजेटमा प्रयोग भइसकेको भए सूचीबाट मात्र लुकाइन्छ।',
     removeSharedHeadMsg: '"{{name}}" आन्तरिक र अनुदान दुवै कोषमा प्रयोग हुने शीर्षक हो — हटाउँदा सबै कोषबाट हट्छ। कहिल्यै प्रयोग नभएको भए पूरै मेटिन्छ; प्रयोग भइसकेको भए सूचीबाट मात्र लुकाइन्छ।',
@@ -114,6 +117,8 @@ const ne = {
     LINE_AMOUNT_POSITIVE: 'हरफ {{line}}: रकम शून्यभन्दा बढी हुनुपर्छ।',
     LINE_SIDE_INVALID: 'हरफ {{line}}: डेबिट वा क्रेडिट छान्नुहोस्।',
     ACCOUNT_INACTIVE: 'हरफ {{line}}: "{{account}}" निष्क्रिय छ।',
+    IMPORT_EMPTY: 'Excel मा कुनै पङ्क्ति भेटिएन (पहिलो पङ्क्ति शीर्षक हो)।', IMPORT_BAD_FILE: 'यो फाइल पढ्न सकिएन — .xlsx (Excel) फाइल छान्नुहोस्।',
+    IMPORT_ROW_INCOMPLETE: 'संकेत नं. वा नाम छुटेको छ।', IMPORT_DUPLICATE_ROW: 'यही संकेत/क्रियाकलाप नं. Excel मा दोहोरिएको छ।', IMPORT_BELOW_SPENT: 'बजेट खर्च भइसकेको रकमभन्दा कम राख्न मिल्दैन।',
     HEAD_SOURCE_MISMATCH: '"{{account}}" अर्को स्रोत (आन्तरिक/अनुदान) को शीर्षक हो, यो कोषमा प्रयोग गर्न मिल्दैन।',
     HEAD_NATURE_MISMATCH: '"{{account}}" यो कोषको प्रकारसँग मेल खाँदैन (पूँजीगत शीर्षक पूँजीगत कोषमा मात्र, चालु शीर्षक चालु कोषमा मात्र)।',
     PAYMENT_EXPENSE_HEAD_REQUIRED: 'खर्च शीर्षक छान्नुहोस्।',

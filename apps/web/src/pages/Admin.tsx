@@ -1,9 +1,10 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Lock, LockOpen, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Download, Lock, LockOpen, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { BUDGET_COLUMNS, BudgetRow, downloadXlsx, readBudgetXlsx } from '../lib/excel';
 import { BS_MONTHS_EN, BS_MONTHS_NE, fiscalMonths, toLatinDigits } from '@pa/core';
-import { api, del, patch, post } from '../lib/api';
+import { api, ApiError, del, patch, post } from '../lib/api';
 import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
 import type { Account, BudgetHead, Org, Payee, Role, TaxRule } from '../lib/types';
@@ -237,6 +238,8 @@ function SubHeadsTab() {
   );
 }
 
+interface ImportPlanRow { line: number; code: string; activityNo: string; nameNe: string; action: 'create' | 'rename' | 'same'; from: string; to: string; error: string | null }
+
 function BudgetTab() {
   const { t } = useTranslation();
   const { meta, fy } = useSession();
@@ -248,6 +251,35 @@ function BudgetTab() {
   const [editing, setEditing] = useState<BudgetHead | null>(null);
   const [removing, setRemoving] = useState<BudgetHead | null>(null);
   const [removed, setRemoved] = useState('');
+  // Excel import: rows read from the file, then the server's plan (preview) before anything is saved.
+  const [imp, setImp] = useState<{ file: string; rows: BudgetRow[]; plan: ImportPlanRow[]; applied: boolean } | null>(null);
+  const is = useSave();
+  const fundName = name(meta?.funds.find((x) => x.id === fundId));
+  const exportXlsx = () =>
+    downloadXlsx(
+      `budget-${fundName}-${fy?.code.replace('/', '-')}.xlsx`,
+      fundName,
+      BUDGET_COLUMNS,
+      (heads.data ?? []).map((h) => [h.code, h.activityNo ?? '', h.nameNe, h.nameEn, Number(h.allocated), Number(h.spent), Number(h.remaining)]),
+    );
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return;
+    let rows: BudgetRow[] = [];
+    const ok = await is.run(async () => {
+      rows = await readBudgetXlsx(file).catch(() => {
+        throw new ApiError(0, 'IMPORT_BAD_FILE');
+      });
+      if (!rows.length) throw new ApiError(0, 'IMPORT_EMPTY');
+      const r = await post<{ rows: ImportPlanRow[] }>('/budget-import', { fiscalYearId: fy!.id, fundId, apply: false, rows });
+      setImp({ file: file.name, rows, plan: r.rows, applied: false });
+    });
+    if (!ok) setImp(null);
+  };
+  const applyImport = () =>
+    is.run(async () => {
+      const r = await post<{ applied: boolean; rows: ImportPlanRow[] }>('/budget-import', { fiscalYearId: fy!.id, fundId, apply: true, note: `Excel: ${imp!.file}`, rows: imp!.rows });
+      setImp({ ...imp!, plan: r.rows, applied: r.applied });
+    });
   const es = useSave();
   const rs = useSave();
   const saveHead = async (e: FormEvent) => {
@@ -321,6 +353,16 @@ function BudgetTab() {
         </form>
       </Card>
       <Card className="overflow-x-auto">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-b border-border px-4 py-2">
+          <Button size="sm" variant="secondary" onClick={exportXlsx} disabled={!heads.data}>
+            <Download className="h-4 w-4" /> {t('admin.excelExport')}
+          </Button>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+            <Upload className="h-4 w-4" /> {t('admin.excelImport')}
+            <input type="file" accept=".xlsx" className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+        </div>
+        {!imp && is.err ? <div className="px-4 pt-2"><ErrorBox error={is.err} /></div> : null}
         <div className="border-b border-border bg-warn-soft px-4 py-2 text-sm text-warn">{t('admin.verifyCodes')}</div>
         <table className="w-full text-sm">
           <thead className="bg-muted text-left text-subtle">
@@ -359,6 +401,48 @@ function BudgetTab() {
         {!heads.data?.length && <Empty />}
       </Card>
       {removed && <div className="text-sm text-success">✓ {removed}</div>}
+      <Modal wide open={!!imp} onClose={() => setImp(null)} title={`${t('admin.excelImport')} — ${imp?.file ?? ''}`}>
+        {imp && (
+          <div className="space-y-3 text-sm">
+            <div className="text-subtle">{imp.applied ? '✓ ' + t('admin.importDone') : t('admin.importPreview', { fund: fundName, fy: digits(fy?.code ?? '') })}</div>
+            <div className="max-h-[55vh] overflow-auto">
+              <table className="w-full">
+                <thead className="sticky top-0 bg-muted text-left text-subtle">
+                  <tr>
+                    <th className="px-2 py-1">{t('admin.excelRow')}</th>
+                    <th className="px-2 py-1">{t('voucher.code')}</th>
+                    <th className="px-2 py-1">{t('voucher.headName')}</th>
+                    <th className="px-2 py-1">{t('admin.importAction')}</th>
+                    <th className="px-2 py-1 text-right">{t('admin.budgetNow')}</th>
+                    <th className="px-2 py-1 text-right">{t('admin.budgetNew')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {imp.plan.map((r) => (
+                    <tr key={r.line} className={cx('border-t border-border', r.error && 'bg-danger-soft')}>
+                      <td className="px-2 py-1">{digits(r.line)}</td>
+                      <td className="px-2 py-1 tabular-nums">{digits(r.code)}{r.activityNo && `/${digits(r.activityNo)}`}</td>
+                      <td className="px-2 py-1">{r.nameNe}</td>
+                      <td className="px-2 py-1">{r.error ? <span className="text-danger">{t(`errors.${r.error}`, { account: r.nameNe })}</span> : t(`admin.import_${r.action}`)}</td>
+                      <td className="num px-2 py-1">{money(r.from)}</td>
+                      <td className={cx('num px-2 py-1', r.from !== r.to && 'font-semibold')}>{money(r.to)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ErrorBox error={is.err} />
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setImp(null)}>{t(imp.applied ? 'common.close' : 'common.cancel')}</Button>
+              {!imp.applied && (
+                <Button busy={is.busy} disabled={imp.plan.some((r) => r.error)} onClick={applyImport}>
+                  <Upload className="h-4 w-4" /> {t('admin.importApply')}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
       <Modal open={!!editing} onClose={() => setEditing(null)} title={t('admin.editHead')}>
         {editing && (
           <form onSubmit={saveHead} className="grid gap-3 sm:grid-cols-2">
