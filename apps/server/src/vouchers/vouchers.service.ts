@@ -257,6 +257,7 @@ export class VouchersService {
       if (!acc.active) issues.push({ code: 'ACCOUNT_INACTIVE', line: i + 1, params: { account: acc.nameNe } });
       l.accountKind = acc.kind;
       if (acc.kind === 'EXPENSE' && acc.nature !== fund.nature) issues.push({ code: 'HEAD_NATURE_MISMATCH', line: i + 1, params: { account: `${acc.code} ${acc.nameNe}` } });
+      if (acc.kind === 'EXPENSE' && acc.source && acc.source !== fund.source) issues.push({ code: 'HEAD_SOURCE_MISMATCH', line: i + 1, params: { account: `${acc.code} ${acc.nameNe}` } });
       if (acc.kind === 'REVENUE' && acc.source !== fund.source) issues.push({ code: 'INCOME_SOURCE_MISMATCH', line: i + 1, params: { account: `${acc.code} ${acc.nameNe}` } });
     });
     if (input.mode === 'PAYMENT' && lines[0]?.accountKind !== 'EXPENSE') issues.push({ code: 'PAYMENT_EXPENSE_HEAD_REQUIRED' });
@@ -609,7 +610,7 @@ export class VouchersService {
   // ───────────────────────────── queries ─────────────────────────────
 
   accountView(a: LedgerAccount) {
-    return { id: a.id, kind: a.kind, code: a.code, activityNo: a.activityNo, nameNe: a.nameNe, nameEn: a.nameEn, folioNo: a.folioNo };
+    return { id: a.id, kind: a.kind, code: a.code, activityNo: a.activityNo, nameNe: a.nameNe, nameEn: a.nameEn, folioNo: a.folioNo, source: a.source };
   }
 
   async get(actor: Actor, id: string) {
@@ -670,7 +671,7 @@ export class VouchersService {
   /** Per-head budget position for the entry screen (live remaining budget). */
   async budgetPosition(actor: Actor, fundId: string, fiscalYearId: string) {
     const fund = await this.fundOf(this.prisma, actor.orgId, fundId);
-    const heads = await this.prisma.ledgerAccount.findMany({ where: { orgId: actor.orgId, kind: 'EXPENSE', nature: fund.nature, active: true }, orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
+    const heads = await this.prisma.ledgerAccount.findMany({ where: { orgId: actor.orgId, kind: 'EXPENSE', nature: fund.nature, active: true, OR: [{ source: null }, { source: fund.source }] }, orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
     const alloc = await allocations(this.prisma, fiscalYearId, fundId);
     const spent = await netByAccount(this.prisma, fiscalYearId, fundId, { kinds: ['EXPENSE'] });
     const pending = await expenseByStatus(this.prisma, fiscalYearId, fundId, ['SUBMITTED', 'DRAFT']);

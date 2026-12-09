@@ -70,6 +70,7 @@ export default function VoucherEntry() {
   const defaultDate = meta && fy ? (meta.todayBs >= fy.startBs && meta.todayBs <= fy.endBs ? meta.todayBs : fy.startBs) : '';
   const [mode, setMode] = useState<'PAYMENT' | 'MANUAL'>('PAYMENT');
   const [h, setH] = useState({ type: 'NORMAL', dateBs: defaultDate, budgetSubHeadId: '', projectName: '', eftRef: '', narration: '' });
+  const [allHeads, setAllHeads] = useState(false);
   const [pay, setPay] = useState({ expenseAccountId: null as string | null, paymentMethod: 'EFT', activityNo: '', componentNo: '', src1Agency: '', src1Method: '', src2Agency: '', src2Method: '' });
   const [rows, setRows] = useState<PayRow[]>([emptyPay()]);
   const [lines, setLines] = useState<ManualLine[]>([emptyLine('DR'), emptyLine('CR')]);
@@ -141,6 +142,11 @@ export default function VoucherEntry() {
   }, [lines]);
 
   const head = heads.data?.find((x) => x.id === pay.expenseAccountId);
+  // A fund whose source has its own heads (e.g. the अनुदान programme) lists only those; otherwise only
+  // heads with a budget this year; otherwise all. The checkbox shows everything.
+  const ownHeads = !!heads.data?.some((x) => x.source === fund.source);
+  const hasBudget = !!heads.data?.some((x) => parseAmount(x.allocated) !== 0n);
+  const narrowed = ownHeads || hasBudget;
   const remainingAfter = head ? parseAmount(head.remaining) - totals.gross : null;
 
   const payeeById = (pid: string | null) => payees.data?.find((p) => p.id === pid);
@@ -267,7 +273,9 @@ export default function VoucherEntry() {
               <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
                 <Field label={`१. ${t('entry.head')}`}>
                   <Combobox
-                    items={heads.data ?? []}
+                    // Only this year's programme (heads with a budget) unless the user asks for all heads;
+                    // the chosen head always stays in the list.
+                    items={(heads.data ?? []).filter((x) => allHeads || !narrowed || x.id === pay.expenseAccountId || (ownHeads ? x.source === fund.source : parseAmount(x.allocated) !== 0n))}
                     value={pay.expenseAccountId}
                     onChange={(v) => setPay({ ...pay, expenseAccountId: v })}
                     getKey={(x) => x.id}
@@ -282,6 +290,12 @@ export default function VoucherEntry() {
                       </div>
                     )}
                   />
+                  {narrowed && (
+                    <label className="mt-1 flex items-center gap-2 text-xs text-subtle">
+                      <input type="checkbox" checked={allHeads} onChange={(e) => setAllHeads(e.target.checked)} />
+                      {t('entry.showAllHeads')}
+                    </label>
+                  )}
                 </Field>
                 <Field label={t('entry.method')}>
                   <Select value={pay.paymentMethod} onChange={(e) => setPay({ ...pay, paymentMethod: e.target.value })}>

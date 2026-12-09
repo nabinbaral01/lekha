@@ -1,16 +1,16 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Lock, LockOpen, Plus, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Lock, LockOpen, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { BS_MONTHS_EN, BS_MONTHS_NE, fiscalMonths, toLatinDigits } from '@pa/core';
-import { api, patch, post } from '../lib/api';
+import { api, del, patch, post } from '../lib/api';
 import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
 import type { Account, BudgetHead, Org, Payee, Role, TaxRule } from '../lib/types';
 import { Breadcrumb } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { PayeeForm } from '../components/PayeeForm';
-import { Badge, Button, Card, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner } from '../components/ui';
+import { Badge, Button, Card, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner } from '../components/ui';
 
 /** Runs an async save with busy/error state; refreshes cached data on success. */
 function useSave() {
@@ -245,6 +245,25 @@ function BudgetTab() {
   const heads = useQuery({ queryKey: ['budget-position', fundId, fy?.id], queryFn: () => api<BudgetHead[]>(`/funds/${fundId}/budget-position?fy=${fy!.id}`), enabled: !!fy && !!fundId });
   const [f, setF] = useState({ type: 'APPROPRIATION', accountId: '', toAccountId: '', amount: '', note: '' });
   const s = useSave();
+  const [editing, setEditing] = useState<BudgetHead | null>(null);
+  const [removing, setRemoving] = useState<BudgetHead | null>(null);
+  const [removed, setRemoved] = useState('');
+  const es = useSave();
+  const rs = useSave();
+  const saveHead = async (e: FormEvent) => {
+    e.preventDefault();
+    const h = editing!;
+    const ok = await es.run(() => patch(`/accounts/${h.id}`, { code: toLatinDigits(h.code), activityNo: toLatinDigits(h.activityNo ?? ''), nameNe: h.nameNe, nameEn: h.nameEn, source: h.source ?? null }));
+    if (ok) setEditing(null);
+  };
+  const removeHead = async () => {
+    let res: { result: string } | undefined;
+    const ok = await rs.run(async () => (res = await del<{ result: string }>(`/accounts/${removing!.id}`)));
+    if (ok) {
+      setRemoved(t(res?.result === 'hidden' ? 'admin.headHidden' : 'admin.headDeleted', { name: name(removing) }));
+      setRemoving(null);
+    }
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await s.run(() => post('/budget-entries', { fiscalYearId: fy!.id, fundId, type: f.type, accountId: f.accountId, ...(f.type === 'TRANSFER' ? { toAccountId: f.toAccountId } : {}), amount: toLatinDigits(f.amount), note: f.note }));
@@ -311,6 +330,7 @@ function BudgetTab() {
               <th className="px-3 py-2 text-right">{t('common.allocated')}</th>
               <th className="px-3 py-2 text-right">{t('common.spent')}</th>
               <th className="px-3 py-2 text-right">{t('common.remaining')}</th>
+              <th className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
@@ -324,12 +344,67 @@ function BudgetTab() {
                 <td className="num px-3 py-2">{money(h.allocated)}</td>
                 <td className="num px-3 py-2">{money(h.spent)}</td>
                 <td className="num px-3 py-2">{money(h.remaining)}</td>
+                <td className="whitespace-nowrap px-3 py-1 text-right">
+                  <Button size="sm" variant="ghost" title={t('common.edit')} onClick={() => setEditing({ ...h })}>
+                    <Pencil className="h-4 w-4" />
+                  </Button>
+                  <Button size="sm" variant="ghost" title={t('admin.remove')} onClick={() => setRemoving(h)}>
+                    <Trash2 className="h-4 w-4 text-danger" />
+                  </Button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
         {!heads.data?.length && <Empty />}
       </Card>
+      {removed && <div className="text-sm text-success">✓ {removed}</div>}
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={t('admin.editHead')}>
+        {editing && (
+          <form onSubmit={saveHead} className="grid gap-3 sm:grid-cols-2">
+            <Field label={t('voucher.code')}>
+              <Input value={editing.code} onChange={(e) => setEditing({ ...editing, code: e.target.value })} />
+            </Field>
+            <Field label={t('voucher.activity')}>
+              <Input value={editing.activityNo ?? ''} onChange={(e) => setEditing({ ...editing, activityNo: e.target.value })} />
+            </Field>
+            <Field label={`${t('common.name')} (नेपाली)`} className="sm:col-span-2">
+              <Input value={editing.nameNe} onChange={(e) => setEditing({ ...editing, nameNe: e.target.value })} />
+            </Field>
+            <Field label={`${t('common.name')} (English)`} className="sm:col-span-2">
+              <Input value={editing.nameEn} onChange={(e) => setEditing({ ...editing, nameEn: e.target.value })} />
+            </Field>
+            <Field label={t('admin.headSource')} className="sm:col-span-2">
+              <Select value={editing.source ?? ''} onChange={(e) => setEditing({ ...editing, source: (e.target.value || null) as BudgetHead['source'] })}>
+                <option value="">{t('admin.bothSources')}</option>
+                <option value="INTERNAL">{t('nav.INTERNAL')}</option>
+                <option value="GRANT">{t('nav.GRANT')}</option>
+              </Select>
+            </Field>
+            <div className="sm:col-span-2">
+              <ErrorBox error={es.err} />
+            </div>
+            <div className="flex justify-end gap-2 sm:col-span-2">
+              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
+                {t('common.cancel')}
+              </Button>
+              <Button busy={es.busy} disabled={!editing.code.trim() || !editing.nameNe.trim() || !editing.nameEn.trim()}>
+                {t('common.save')}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Modal>
+      <Confirm
+        open={!!removing}
+        title={t('admin.remove')}
+        message={removing && t(removing.source ? 'admin.removeHeadMsg' : 'admin.removeSharedHeadMsg', { name: `${removing.code}${removing.activityNo ? '/' + removing.activityNo : ''} ${name(removing)}` })}
+        busy={rs.busy}
+        error={rs.err}
+        tone="danger"
+        onCancel={() => setRemoving(null)}
+        onConfirm={removeHead}
+      />
     </div>
   );
 }
@@ -640,7 +715,7 @@ function AccountsTab() {
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!edit) return;
-    const body = { code: edit.code, activityNo: edit.activityNo ?? '', nameNe: edit.nameNe, nameEn: edit.nameEn, folioNo: edit.folioNo ?? '', bankName: edit.bankName ?? '', bankBranch: edit.bankBranch ?? '', accountNo: edit.accountNo ?? '', active: edit.active ?? true, ...(edit.kind === 'EXPENSE' ? { nature: edit.nature } : {}), ...(edit.kind === 'REVENUE' ? { source: edit.source ?? 'INTERNAL' } : {}) };
+    const body = { code: edit.code, activityNo: edit.activityNo ?? '', nameNe: edit.nameNe, nameEn: edit.nameEn, folioNo: edit.folioNo ?? '', bankName: edit.bankName ?? '', bankBranch: edit.bankBranch ?? '', accountNo: edit.accountNo ?? '', active: edit.active ?? true, ...(edit.kind === 'EXPENSE' ? { nature: edit.nature, source: edit.source ?? null } : {}), ...(edit.kind === 'REVENUE' ? { source: edit.source ?? 'INTERNAL' } : {}) };
     const ok = await s.run(() => (edit.id ? patch(`/accounts/${edit.id}`, body) : post('/accounts', { ...body, kind: edit.kind })));
     if (ok) setEdit(null);
   };
@@ -671,7 +746,7 @@ function AccountsTab() {
                 <td className="px-3 py-2 tabular-nums">{digits(a.code)}</td>
                 <td className="px-3 py-2">{digits(a.activityNo)}</td>
                 <td className="px-3 py-2">{name(a)}</td>
-                <td className="px-3 py-2">{a.nature ? t(`nav.${a.nature}`) : a.source ? `${t('nav.INCOME')} · ${t(`nav.${a.source}`)}` : ''}</td>
+                <td className="px-3 py-2">{a.nature ? `${t(`nav.${a.nature}`)}${a.source ? ` · ${t(`nav.${a.source}`)}` : ''}` : a.source ? `${t('nav.INCOME')} · ${t(`nav.${a.source}`)}` : ''}</td>
                 <td className="px-3 py-2">{digits(a.folioNo)}</td>
                 <td className="px-3 py-2 text-right">
                   <Button size="sm" variant="ghost" onClick={() => setEdit(a)}>
@@ -700,6 +775,15 @@ function AccountsTab() {
                 <Select value={edit.nature ?? 'RECURRENT'} onChange={(e) => setEdit({ ...edit, nature: e.target.value as 'CAPITAL' | 'RECURRENT' })}>
                   <option value="RECURRENT">{t('nav.RECURRENT')}</option>
                   <option value="CAPITAL">{t('nav.CAPITAL')}</option>
+                </Select>
+              </Field>
+            )}
+            {edit.kind === 'EXPENSE' && (
+              <Field label={t('admin.headSource')}>
+                <Select value={edit.source ?? ''} onChange={(e) => setEdit({ ...edit, source: (e.target.value || null) as 'INTERNAL' | 'GRANT' | null })}>
+                  <option value="">{t('admin.bothSources')}</option>
+                  <option value="INTERNAL">{t('nav.INTERNAL')}</option>
+                  <option value="GRANT">{t('nav.GRANT')}</option>
                 </Select>
               </Field>
             )}

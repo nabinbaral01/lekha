@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import { fiscalYearFromStart, isValidPan, todayBs } from '@pa/core';
@@ -137,7 +137,7 @@ export class MasterController {
     if (p.kind === 'REVENUE' && !p.source) throw new AppError('INCOME_SOURCE_REQUIRED');
     return this.prisma.$transaction(async (tx) => {
       if (await tx.ledgerAccount.findUnique({ where: { orgId_kind_code_activityNo: { orgId: a.orgId, kind: p.kind, code: p.code, activityNo: p.activityNo ?? '' } } })) throw Conflict('ACCOUNT_CODE_EXISTS');
-      const acc = await tx.ledgerAccount.create({ data: { ...p, nature: p.kind === 'EXPENSE' ? p.nature : null, source: p.kind === 'REVENUE' ? p.source : null, orgId: a.orgId } });
+      const acc = await tx.ledgerAccount.create({ data: { ...p, nature: p.kind === 'EXPENSE' ? p.nature : null, source: p.kind === 'REVENUE' || p.kind === 'EXPENSE' ? (p.source ?? null) : null, orgId: a.orgId } });
       await this.audit.record(tx, a, 'CREATE', 'LedgerAccount', acc.id, undefined, acc);
       return acc;
     });
@@ -157,6 +157,31 @@ export class MasterController {
       const after = await tx.ledgerAccount.update({ where: { id }, data: p });
       await this.audit.record(tx, a, 'UPDATE', 'LedgerAccount', id, before, after);
       return after;
+    });
+  }
+
+  /**
+   * Removes a head. Never used (no voucher line, budget entry or opening balance) → deleted for good.
+   * Already used → hidden (active = false): it leaves every list but old vouchers and reports stay intact.
+   */
+  @Roles('SUPER_ADMIN')
+  @Delete('accounts/:id')
+  removeAccount(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const before = await tx.ledgerAccount.findFirst({ where: { id, orgId: a.orgId } });
+      if (!before) throw NotFound();
+      const used =
+        (await tx.voucherLine.count({ where: { accountId: id } })) +
+        (await tx.budgetEntry.count({ where: { accountId: id } })) +
+        (await tx.openingBalance.count({ where: { accountId: id } }));
+      if (used) {
+        const after = await tx.ledgerAccount.update({ where: { id }, data: { active: false } });
+        await this.audit.record(tx, a, 'UPDATE', 'LedgerAccount', id, before, after);
+        return { result: 'hidden' as const };
+      }
+      await tx.ledgerAccount.delete({ where: { id } });
+      await this.audit.record(tx, a, 'DELETE', 'LedgerAccount', id, before, undefined);
+      return { result: 'deleted' as const };
     });
   }
 
@@ -291,6 +316,7 @@ export class MasterController {
       const heads = await tx.ledgerAccount.findMany({ where: { id: { in: ids }, orgId: a.orgId, kind: 'EXPENSE' } });
       if (heads.length !== new Set(ids).size) throw new AppError('BUDGET_HEAD_INVALID');
       for (const h of heads) if (h.nature !== fund.nature) throw new AppError('HEAD_NATURE_MISMATCH', { account: `${h.code} ${h.nameNe}` });
+      for (const h of heads) if (h.source && h.source !== fund.source) throw new AppError('HEAD_SOURCE_MISMATCH', { account: `${h.code} ${h.nameNe}` });
       const base = { fiscalYearId: p.fiscalYearId, fundId: p.fundId, note: p.note, createdById: a.userId };
       const remaining = async (accountId: string) => {
         const alloc = await tx.budgetEntry.aggregate({ where: { fiscalYearId: p.fiscalYearId, fundId: p.fundId, accountId }, _sum: { amount: true } });
