@@ -42,8 +42,32 @@ const RECURRENT = [
   ['22612', '1', 'समन्वय अध्ययन अवलोकन भ्रमण', 'Coordination study / observation tour', 700000],
   ['22522', '24', 'सिजनको समयमा निःशुल्क चिया बिस्कुट वितरण', 'Free tea & biscuits during the season', 1000000],
   ['22522', '25', 'अशक्त अपाङ्ग सहायता कार्यक्रम', 'Support programme for the disabled', 1000000],
+  // page 2
+  ['22522', '26', 'विपत व्यवस्थापन कार्यक्रम', 'Disaster management programme', 1000000],
+  ['22522', '27', 'आकस्मिक उद्धार खर्च', 'Emergency rescue', 500000],
+  ['22522', '28', 'पाथीभरा आन्तरिक पर्यटन प्रवर्द्धन', 'Pathibhara domestic tourism promotion', 700000],
+  ['22711', '2', 'विविध/भैपरी खर्च', 'Miscellaneous / contingency', 1500000],
 ];
-const CAPITAL = [['31122', '1', 'फर्निचर/मेसिनरी/औजार खरिद', 'Furniture / machinery / tools purchase', 1000000]];
+// फर्निचर/मेसिनरी/औजार खरिद is listed among the चालु items on the paper, but it is a capital head (31122).
+const CAPITAL = [
+  ['31122', '1', 'फर्निचर/मेसिनरी/औजार खरिद', 'Furniture / machinery / tools purchase', 1000000],
+  // page 2 — पूँजीगत तर्फ (paper total 2,50,00,000)
+  ['31159', '4', 'पाथीभरा माता प्राङ्गण सोलिङ', 'Pathibhara temple courtyard soling', 5000000],
+  ['31111', '4', 'पाथीभराडाँडा शौचालय निर्माण', 'Toilet construction at Pathibhara Danda', 3000000],
+  ['31111', '5', 'पाथीभरा धर्मशाला शौचालय निर्माण', 'Toilet construction at Pathibhara dharmashala', 2000000],
+  ['31151', '4', 'पदमार्ग ट्रस रेलिङ निर्माण', 'Trail truss railing construction', 2000000],
+  ['31111', '6', 'बाबाकुटी शौचालय निर्माण', 'Toilet construction at Babakuti', 1000000],
+  ['31151', '5', 'काफलेपाटी पाथीभरा पदमार्ग मर्मत', 'Kaflepati–Pathibhara trail repair', 1000000],
+  ['31159', '5', 'फूलेत्री घण्टी गेट निर्माण', 'Bell gate construction', 1000000],
+  ['31159', '6', 'घण्टीको सिलाम साक्मा निर्माण', 'Silam Sakma construction at the bell', 1000000],
+  ['31151', '6', 'पाथीभरा पदमार्ग ट्रस मर्मत', 'Pathibhara trail truss repair', 1000000],
+  ['31159', '7', 'खानेपानी टंकी मर्मत', 'Drinking-water tank repair', 1000000],
+  ['31151', '7', 'जरबटे देखि पाथीभरा पदमार्ग निर्माण', 'Trail construction from Jarbate to Pathibhara', 1000000],
+  ['31159', '8', 'काञ्छीथान दर्शन व्यवस्थापन तथा विस्तार', 'Kanchhithan darshan management & expansion', 3000000],
+  ['31159', '9', 'घण्टी विद्युत व्यवस्थापन', 'Electricity at the bell area', 1000000],
+  ['31159', '10', 'मन्दिर क्षेत्र श्रृङ्गार', 'Temple area decoration', 1000000],
+  ['31159', '11', 'डस्टबिन तथा फोहोर व्यवस्थापन', 'Dustbins & waste management', 1000000],
+];
 
 let token;
 async function call(method, path, body) {
