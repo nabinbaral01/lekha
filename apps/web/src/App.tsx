@@ -31,7 +31,6 @@ export default function App() {
           <Route path="trial-balance" element={<TrialBalance />} />
           <Route path="budget-statement" element={<BudgetStatement />} />
           <Route path="tds" element={<TdsPage />} />
-          <Route path="budget-ledger" element={<NextPhase titleKey="nav.budgetLedger" />} />
           <Route path="advance" element={<NextPhase titleKey="nav.advance" />} />
           <Route path="reports" element={<NextPhase titleKey="nav.reports" />} />
         </Route>

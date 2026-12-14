@@ -121,7 +121,6 @@ const TABS = [
   ['cash-book', 'cashBook'],
   ['general-ledger', 'generalLedger'],
   ['trial-balance', 'trialBalance'],
-  ['budget-ledger', 'budgetLedger'],
   ['advance', 'advance'],
   ['tds', 'tax'],
   ['budget-statement', 'budgetStatement'],
