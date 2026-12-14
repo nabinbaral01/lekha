@@ -58,6 +58,7 @@ const ne = {
   cashBook: {
     title: 'बैंक नगदी किताब', opening: 'मौज्दात जिम्मेवारी', desc: 'विवरण', cash: 'नगद मौज्दात', bank: 'बैंक', debit: 'डेबिट', credit: 'क्रेडिट', cheque: 'चेक नं.', balance: 'बाँकी',
     budgetExp: 'बजेट खर्च', advance: 'पेस्की', given: 'दिएको', settled: 'फर्छ्यौट', misc: 'विविध', monthTotal: 'मासिक जम्मा', carried: 'आगामी महिना सारेको मौज्दात', yearTotal: 'वार्षिक जम्मा',
+    balanceCheck: 'सन्तुलन', dr: 'डे.', cr: 'क्रे.',
     accountsHead: 'लेखा प्रमुख', officeHead: 'कार्यालय प्रमुख', closing: 'अन्तिम मौज्दात',
   },
   ledger: {

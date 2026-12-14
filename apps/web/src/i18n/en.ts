@@ -60,6 +60,7 @@ const en: typeof ne = {
   cashBook: {
     title: 'Bank-Cash Book', opening: 'Opening balance', desc: 'Description', cash: 'Cash balance', bank: 'Bank', debit: 'Debit', credit: 'Credit', cheque: 'Cheque no.', balance: 'Balance',
     budgetExp: 'Budget expense', advance: 'Advance', given: 'Given', settled: 'Settled', misc: 'Miscellaneous', monthTotal: 'Month total', carried: 'Balance carried forward', yearTotal: 'Year total',
+    balanceCheck: 'Balance check (सन्तुलन)', dr: 'Dr', cr: 'Cr',
     accountsHead: 'Head of Accounts', officeHead: 'Office Chief', closing: 'Closing balance',
   },
   ledger: {

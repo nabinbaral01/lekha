@@ -88,6 +88,59 @@ interface CashBookData {
   closing: { cash: Money; bank: Money };
 }
 
+/**
+ * सन्तुलन: the check box under the paper cash book. Every voucher is balanced, so the debit columns
+ * (cash, bank, budget expense, advance given, misc.) must add up to the credit columns
+ * (cash, bank, advance settled, misc.). Filled in from the same totals as the book — nothing to type.
+ */
+function BalanceCheck({ totals: c }: { totals: Cols }) {
+  const { t } = useTranslation();
+  const { money, paisa } = useFmt();
+  const rows: [string, Money | null, Money | null][] = [
+    [t('cashBook.cash'), c.cashDr, c.cashCr],
+    [t('cashBook.bank'), c.bankDr, c.bankCr],
+    [t('cashBook.budgetExp'), c.budgetExpense, null],
+    [t('cashBook.advance'), c.advanceGiven, c.advanceSettled],
+    [t('cashBook.misc'), c.miscDr, c.miscCr],
+  ];
+  const sum = (i: 1 | 2) => rows.reduce((s, r) => s + (r[i] ? parseAmount(r[i]!) : 0n), 0n);
+  const dr = sum(1);
+  const cr = sum(2);
+  return (
+    <div className="mt-6 w-full max-w-md break-inside-avoid">
+      <div className="mb-1 font-semibold">{t('cashBook.balanceCheck')}</div>
+      <table className="form-table">
+        <thead>
+          <tr>
+            <th />
+            <th className="w-36">{t('cashBook.dr')}</th>
+            <th className="w-36">{t('cashBook.cr')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, d, k]) => (
+            <tr key={label}>
+              <td>{label}</td>
+              <td className="num">{d == null ? '' : money(d)}</td>
+              <td className="num">{k == null ? '' : money(k)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="total-row">
+            <td>{t('common.total')}</td>
+            <td className="num">{paisa(dr)}</td>
+            <td className="num">{paisa(cr)}</td>
+          </tr>
+        </tfoot>
+      </table>
+      <div className={cx('mt-1 text-sm font-medium', dr === cr ? 'text-success' : 'text-danger')}>
+        {dr === cr ? '✓ ' + t('ledger.balanced') : t('ledger.notBalanced')}
+      </div>
+    </div>
+  );
+}
+
 /** बैंक नगदी किताब — same columns as the office's book. fundId undefined = consolidated (all funds). */
 export function CashBookView({ fundId, title, crumb }: { fundId?: string; title: ReactNode; crumb: ReactNode }) {
   const { t } = useTranslation();
@@ -213,6 +266,7 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
                 </tr>
               </tfoot>
             </table>
+            <BalanceCheck totals={q.data.totals} />
             <div className="mt-12 grid grid-cols-2 gap-16 text-center">
               {(['accounts', 'office'] as const).map((k) => (
                 <div key={k} className="border-t border-fg/60 pt-1">
