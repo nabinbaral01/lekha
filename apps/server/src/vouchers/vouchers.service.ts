@@ -121,6 +121,7 @@ export class VouchersService {
   async taxRuleOn(tx: Tx, orgId: string, code: string, dateAd: Date) {
     const rule = await tx.taxRule.findFirst({ where: { orgId, code, effectiveFromAd: { lte: dateAd } }, orderBy: { effectiveFromAd: 'desc' } });
     if (!rule) throw fail('TAX_RULE_NOT_FOUND', { code });
+    if (!rule.active) throw fail('TAX_RULE_INACTIVE', { code, name: rule.nameNe });
     return rule;
   }
 

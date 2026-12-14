@@ -771,6 +771,8 @@ function TaxTab() {
   const rules = useQuery({ queryKey: ['tax-rules'], queryFn: () => api<TaxRule[]>('/tax-rules') });
   const [f, setF] = useState({ code: '', nameNe: '', nameEn: '', rate: '', excludeVat: false, effectiveFromBs: fy?.startBs ?? '' });
   const s = useSave();
+  const ts = useSave();
+  const toggle = (code: string, active: boolean) => ts.run(() => patch(`/tax-rules/${encodeURIComponent(code)}/active`, { active }));
   const pickExisting = (code: string) => {
     const r = rules.data?.find((x) => x.code === code);
     if (r) setF({ ...f, code, nameNe: r.nameNe, nameEn: r.nameEn, rate: String(r.rateBp / 100), excludeVat: r.excludeVat });
@@ -787,19 +789,36 @@ function TaxTab() {
               <th className="px-3 py-2">{t('common.name')}</th>
               <th className="px-3 py-2 text-right">{t('admin.rate')}</th>
               <th className="px-3 py-2">{t('admin.effectiveFrom')}</th>
+              <th className="px-3 py-2">{t('admin.active')}</th>
             </tr>
           </thead>
           <tbody>
             {(rules.data ?? []).map((r) => (
-              <tr key={r.id} className="border-t border-border">
+              <tr key={r.id} className={cx('border-t border-border', !r.active && 'text-subtle opacity-60')}>
                 <td className="px-3 py-2 font-mono text-xs">{r.code}</td>
                 <td className="px-3 py-2">{name(r)}</td>
                 <td className="num px-3 py-2">{digits(r.rateBp / 100)}%</td>
                 <td className="px-3 py-2">{digits(r.effectiveFromBs)}</td>
+                <td className="px-3 py-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={r.active}
+                    disabled={ts.busy}
+                    onClick={() => toggle(r.code, !r.active)}
+                    className="inline-flex items-center gap-2 text-sm"
+                  >
+                    <span className={cx('relative h-5 w-9 rounded-full transition-colors', r.active ? 'bg-success' : 'bg-border')}>
+                      <span className={cx('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all', r.active ? 'left-[18px]' : 'left-0.5')} />
+                    </span>
+                    {r.active ? t('admin.active') : t('admin.inactive')}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+        {ts.err ? <div className="p-3"><ErrorBox error={ts.err} /></div> : null}
       </Card>
       <Card className="p-4">
         <div className="mb-3 font-semibold">{t('admin.newRate')}</div>

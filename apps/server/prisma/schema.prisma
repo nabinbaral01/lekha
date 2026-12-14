@@ -285,6 +285,7 @@ model TaxRule {
   nameEn          String
   rateBp          Int
   excludeVat      Boolean  @default(false) // base = bill ÷ (1+VAT) when bill includes VAT
+  active          Boolean  @default(true) // per tax type (code): inactive → not offered in voucher entry
   effectiveFromBs String
   effectiveFromAd DateTime @db.Date
   createdById     String?

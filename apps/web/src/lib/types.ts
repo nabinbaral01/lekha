@@ -8,7 +8,7 @@ export type VoucherStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'CANCELLED';
 export interface User { id: string; username: string; fullName: string; post: string; role: Role; language: 'ne' | 'en'; orgId: string }
 export interface Fund { id: string; source: Source; nature: Nature; nameNe: string; nameEn: string }
 export interface FiscalYear { id: string; code: string; startBs: string; endBs: string; closed: boolean; startYear: number }
-export interface TaxRule { id: string; code: string; nameNe: string; nameEn: string; rateBp: number; excludeVat: boolean; effectiveFromBs: string }
+export interface TaxRule { id: string; code: string; nameNe: string; nameEn: string; rateBp: number; excludeVat: boolean; effectiveFromBs: string; active: boolean }
 export interface Org {
   id: string; nameNe: string; nameEn: string; govLevelNe: string; govLevelEn: string; ministryNe: string; ministryEn: string; officeCode: string;
   addressNe: string; addressEn: string; districtNe: string; districtEn: string; pan: string; tdsRounding: string; vatRateBp: number; sessionIdleMinutes: number;

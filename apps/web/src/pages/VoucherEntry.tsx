@@ -387,9 +387,9 @@ export default function VoucherEntry() {
                     </Field>
                     <Field required label={t('entry.taxType')}>
                       <Select value={r.taxCode} onChange={(e) => setRow(i, { taxCode: e.target.value })}>
-                        {meta.taxRules.map((tr) => (
+                        {meta.taxRules.filter((tr) => tr.active || tr.code === r.taxCode).map((tr) => (
                           <option key={tr.code} value={tr.code}>
-                            {name(tr)} — {digits(tr.rateBp / 100)}%
+                            {name(tr)} — {digits(tr.rateBp / 100)}%{tr.active ? '' : ` (${t('admin.inactive')})`}
                           </option>
                         ))}
                       </Select>

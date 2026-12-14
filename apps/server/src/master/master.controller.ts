@@ -306,6 +306,19 @@ export class MasterController {
     });
   }
 
+  /** Switches a tax type (all its rate rows) on or off. Off: no longer offered or accepted in new vouchers. */
+  @Roles('SUPER_ADMIN')
+  @Patch('tax-rules/:code/active')
+  setTaxActive(@CurrentActor() a: Actor, @Param('code') code: string, @Body() body: unknown) {
+    const { active } = parse(z.object({ active: z.boolean() }), body);
+    return this.prisma.$transaction(async (tx) => {
+      const n = await tx.taxRule.updateMany({ where: { orgId: a.orgId, code }, data: { active } });
+      if (!n.count) throw NotFound();
+      await this.audit.record(tx, a, 'UPDATE', 'TaxRule', code, { code, active: !active }, { code, active });
+      return { code, active };
+    });
+  }
+
   // ───────── budget: appropriation, रकमान्तर, additional ─────────
   @Get('budget-entries')
   budgetEntries(@CurrentActor() a: Actor, @Query() q: unknown) {
