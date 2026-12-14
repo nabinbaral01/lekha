@@ -423,25 +423,17 @@ export class VouchersService {
     });
   }
 
+  /** The approval step was removed: "submit" now finalises the voucher straight away (see approve). */
   async submit(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string }) {
-    return this.prisma.$transaction(async (tx) => {
-      const v = await this.loadForChange(tx, actor, id);
-      this.assertVersion(v, opts.version);
-      if (v.status !== 'DRAFT') throw Conflict('VOUCHER_NOT_DRAFT');
-      this.assertOwnerOrAdmin(actor, v);
-      const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id: v.fiscalYearId } });
-      await assertPeriodOpen(tx, fy, v.dateBs);
-      const override = await this.assertBudget(tx, v, actor, opts.budgetOverrideReason);
-      const after = await tx.voucher.update({
-        where: { id },
-        data: { status: 'SUBMITTED', submittedById: actor.userId, submittedAt: new Date(), rejectComment: null, budgetOverrideReason: override, version: { increment: 1 } },
-        include: voucherInclude,
-      });
-      await this.audit.record(tx, actor, 'SUBMIT', 'Voucher', id, { status: v.status }, { status: after.status, budgetOverrideReason: override });
-      return after;
-    });
+    return this.approve(actor, id, opts);
   }
 
+  /**
+   * Finalise (post) a voucher: DRAFT or SUBMITTED → APPROVED with the next गो.भौ.नं. There is no separate
+   * approval step any more; whoever may write vouchers posts their own (the admin can post anyone's).
+   * All checks still apply: open period, date order, budget (only the admin may exceed it, with a reason),
+   * bank/cash balance and tax-deposit totals.
+   */
   async approve(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string }) {
     return this.prisma.$transaction(
       async (tx) => {
@@ -449,7 +441,8 @@ export class VouchersService {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'approve:' + actor.orgId}))`;
         const v = await this.loadForChange(tx, actor, id);
         this.assertVersion(v, opts.version);
-        if (v.status !== 'SUBMITTED') throw Conflict('VOUCHER_NOT_SUBMITTED');
+        if (v.status !== 'SUBMITTED' && v.status !== 'DRAFT') throw Conflict('VOUCHER_NOT_DRAFT');
+        this.assertOwnerOrAdmin(actor, v);
         const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id: v.fiscalYearId } });
         await assertPeriodOpen(tx, fy, v.dateBs);
 
@@ -470,7 +463,10 @@ export class VouchersService {
 
         const after = await tx.voucher.update({
           where: { id },
-          data: { status: 'APPROVED', number: counter.nextNumber, approvedById: actor.userId, approvedAt: new Date(), budgetOverrideReason: override, version: { increment: 1 } },
+          data: {
+            status: 'APPROVED', number: counter.nextNumber, approvedById: actor.userId, approvedAt: new Date(), budgetOverrideReason: override, rejectComment: null, version: { increment: 1 },
+            ...(v.status === 'DRAFT' ? { submittedById: actor.userId, submittedAt: new Date() } : {}),
+          },
           include: voucherInclude,
         });
         await this.audit.record(tx, actor, 'APPROVE', 'Voucher', id, { status: v.status }, { status: after.status, number: after.number, budgetOverrideReason: override });

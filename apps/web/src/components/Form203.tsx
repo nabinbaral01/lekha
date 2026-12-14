@@ -135,7 +135,7 @@ export function Form203({ v }: { v: F203Data }) {
             मिति :<Blank>{digits(v.dateBs)}</Blank>
           </div>
           <div>
-            गो.भौ.नं.:<Blank>{v.number != null ? digits(v.number) : v.status && v.status !== 'APPROVED' ? '(स्वीकृत भएपछि)' : ''}</Blank>
+            गो.भौ.नं.:<Blank>{v.number != null ? digits(v.number) : v.status && v.status !== 'APPROVED' ? '(अन्तिम गरेपछि)' : ''}</Blank>
           </div>
           <div>
             विद्युतीय कारोबार संकेत नं :<Blank>{digits(v.eftRef)}</Blank>

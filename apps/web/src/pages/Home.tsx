@@ -117,16 +117,14 @@ export function Home() {
   const all = s.data ?? [];
   const sum = (k: 'allocated' | 'spent' | 'bank' | 'pendingTds', f = all) => f.reduce((a, x) => a + P(x[k]), 0n);
   const daysLeft = Math.max(0, diffBsDays(todayBs(), fy.endBs));
-  const awaiting = all.reduce((a, x) => a + (x.counts.SUBMITTED ?? 0), 0);
   return (
     <div>
       <h1 className="mb-1 text-2xl font-semibold">
         {t('home.welcome')}, {user?.fullName}
       </h1>
       <p className="mb-6 text-subtle">{t('home.chooseSource')}</p>
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-6 grid gap-3 sm:grid-cols-3">
         <Stat icon={Landmark} label={t('home.sharedBank')} value={`रु. ${fmt(sum('bank'))}`} />
-        <Stat icon={Clock} label={t('home.awaitingApproval')} value={digits(awaiting)} tone={awaiting ? 'bg-warn-soft text-warn' : ''} />
         <Stat icon={Receipt} label={t('home.tdsPending')} value={`रु. ${fmt(sum('pendingTds'))}`} tone={sum('pendingTds') > 0n ? 'bg-warn-soft text-warn' : ''} />
         <Stat icon={CalendarClock} label={t('home.daysLeft')} value={digits(daysLeft)} tone={daysLeft <= 45 ? 'bg-danger-soft text-danger' : ''} />
       </div>
@@ -177,7 +175,7 @@ export function Home() {
 export function SourcePage() {
   const { t } = useTranslation();
   const { source = '' } = useParams();
-  const { money, digits } = useFmt();
+  const { money, paisa, digits } = useFmt();
   const s = useSummaries();
   const SRC = source.toUpperCase();
   const inc = useIncome(SRC);
@@ -218,8 +216,8 @@ export function SourcePage() {
                         <div className="tabular-nums">{money(sm.spent)}</div>
                       </div>
                       <div>
-                        <div className="text-subtle">{t('home.awaitingApproval')}</div>
-                        <div className="tabular-nums">{digits(sm.counts.SUBMITTED ?? 0)}</div>
+                        <div className="text-subtle">{t('common.remaining')}</div>
+                        <div className="tabular-nums">{paisa(P(sm.allocated) - P(sm.spent))}</div>
                       </div>
                     </div>
                     <Progress value={p} />
@@ -243,13 +241,9 @@ export function SourcePage() {
             </div>
             {inc.data && (
               <div className="mb-2 grid grid-cols-3 gap-2 text-sm">
-                <div className="col-span-2">
+                <div className="col-span-3">
                   <div className="text-subtle">{t('income.received')}</div>
                   <div className="tabular-nums">{money(inc.data.totals.received)}</div>
-                </div>
-                <div>
-                  <div className="text-subtle">{t('home.awaitingApproval')}</div>
-                  <div className="tabular-nums">{digits(inc.data.vouchers.filter((v) => v.status === 'SUBMITTED').length)}</div>
                 </div>
               </div>
             )}

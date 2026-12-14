@@ -16,7 +16,7 @@ const en: typeof ne = {
     print: 'Print', search: 'Search...', all: 'All', loading: 'Loading...', total: 'Total', edit: 'Edit', view: 'View', confirm: 'Confirm',
     close: 'Close', yes: 'Yes', no: 'No', add: 'Add', back: 'Back', preview: 'Preview', date: 'Date', amount: 'Amount', from: 'From', to: 'To',
     actions: 'Actions', none: 'None', comingSoon: 'Available in the next phase', fiscalYear: 'FY', page: 'Page', of: 'of', reason: 'Reason',
-    markPaid: 'Mark paid', paid: 'Paid', optional: 'optional', requiredHint: 'marks a required field.', remove: 'Remove', apply: 'Apply', create: 'Create', name: 'Name',
+    markPaid: 'Mark paid', paid: 'Paid', optional: 'optional', finalise: 'Finalise', saveFinal: 'Save & finalise', requiredHint: 'marks a required field.', remove: 'Remove', apply: 'Apply', create: 'Create', name: 'Name',
     language: 'Language', digits: 'Digits', theme: 'Theme', light: 'Light', dark: 'Dark', printedBy: 'Printed by', printedOn: 'Printed on', yesConfirm: 'Yes, confirm',
     noData: 'Nothing to show', remaining: 'Remaining', allocated: 'Allocated', spent: 'Spent', pending: 'In process', today: 'Today', status: 'Status', type: 'Type',
   },
@@ -26,10 +26,10 @@ const en: typeof ne = {
   vtype: { NORMAL: 'Normal', ADJUSTMENT: 'Adjustment', REVERSAL: 'Reversal' },
   vmode: { PAYMENT: 'Payment', TAX_DEPOSIT: 'Tax deposit', MANUAL: 'Debit/Credit', RECEIPT: 'Income' },
   income: {
-    desc: { INTERNAL: 'Tickets, rent, donations, interest', GRANT: 'Federal, provincial, local, other bodies' }, chooseKind: 'Choose expenditure or income', received: 'Received (approved)', pending: 'Awaiting approval',
+    desc: { INTERNAL: 'Tickets, rent, donations, interest', GRANT: 'Federal, provincial, local, other bodies' }, chooseKind: 'Choose expenditure or income', received: 'Received (approved)', pending: 'Draft (not final)',
     new: 'New income entry', head: 'Income head', chooseHead: 'Choose income head...', bySource: 'Income by source', code: 'Revenue head no.',
     receivedFrom: 'Received from (person/body)', receiptNo: 'Receipt no.', depositTo: 'Deposited into', BANK: 'Bank account', CASH: 'Cash', fund: 'Fund', fundHint: 'Which fund this money will be used in',
-    list: 'Income vouchers', total: 'Total income', saved: 'Income voucher submitted for approval. It enters the bank-cash book once the head approves it.',
+    list: 'Income vouchers', total: 'Total income', saved: 'Income voucher finalised and entered in the bank-cash book.',
     noHeads: 'No income heads for this source — add them in Settings › Accounts/heads.', narration: 'Amount received for {{head}}', verifyCodes: 'Revenue codes of the income heads are provisional — verify them against the office books.',
   },
   side: { DR: 'Dr', CR: 'Cr' },
@@ -45,7 +45,7 @@ const en: typeof ne = {
     agency: 'Source agency', method: 'Payment method', debit: 'Debit Rs.', credit: 'Credit Rs.', words: 'Total amount in words', narration: 'Brief description of transaction',
     payeeTable: 'For payment purposes', sn: 'S.N.', payee: 'Payee name', pan: 'PAN', bank: 'Bank name & branch', account: 'Bank account no.',
     payAmount: 'Payment amount', signEft: 'Signature / EFT no.', prepared: 'Prepared by', submitted: 'Submitted by', approved: 'Approved by', post: 'Post',
-    draftNo: 'Draft', notNumbered: 'Numbered on approval', rejectComment: 'Send-back comment', cancelReason: 'Cancellation reason', budgetOverride: 'Budget override reason',
+    draftNo: 'Draft', notNumbered: 'Numbered when finalised', rejectComment: 'Send-back comment', cancelReason: 'Cancellation reason', budgetOverride: 'Budget override reason',
   },
   entry: {
     modePayment: 'Simple payment', modeManual: 'Debit/Credit (advanced)', head: 'Expense head', chooseHead: 'Choose expense head...', payee: 'Payee',
@@ -95,6 +95,7 @@ const en: typeof ne = {
     tableView: 'Show as table', chartView: 'Show as chart', noSpend: 'No approved spending in this period',
   },
   confirm: {
+    finalise: 'Finalise this voucher? It gets its voucher number, is posted to all books, and can no longer be changed.',
     approve: 'Approve this voucher? Once approved it posts to every book and cannot be changed.', submit: 'Submit for approval?', cancel: 'Cancel this voucher? It stays visible in the list as "Cancelled".',
     reject: 'Send this voucher back?', deposit: 'Create a voucher to deposit the selected TDS?',
   },

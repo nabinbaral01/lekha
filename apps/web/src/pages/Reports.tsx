@@ -503,9 +503,7 @@ export function FundDashboard() {
     [t('home.bank'), money(sm.bank)],
     [t('common.allocated'), money(sm.allocated)],
     [t('common.spent'), `${money(sm.spent)} (${digits(pct(sm.spent, sm.allocated))}%)`],
-    [t('home.awaitingApproval'), digits(sm.counts.SUBMITTED ?? 0), `${base}/vouchers`, (sm.counts.SUBMITTED ?? 0) > 0 ? 'text-warn' : ''],
     [t('home.drafts'), digits(sm.counts.DRAFT ?? 0), `${base}/vouchers`],
-    [t('home.rejected'), digits(sm.rejected), `${base}/vouchers`, sm.rejected ? 'text-danger' : ''],
     [t('home.tdsPending'), money(sm.pendingTds), `${base}/tds`, parseAmount(sm.pendingTds) > 0n ? 'text-warn' : ''],
     [t('home.daysLeft'), digits(daysLeft), undefined, daysLeft <= 45 ? 'text-danger' : ''],
   ];

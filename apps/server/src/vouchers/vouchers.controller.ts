@@ -141,7 +141,7 @@ export class VouchersController {
     return this.svc.submit(a, id, parse(versionSchema, body ?? {}));
   }
 
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN', 'ACCOUNTANT')
   @Post('vouchers/:id/approve')
   approve(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.svc.approve(a, id, parse(versionSchema, body ?? {}));

@@ -31,7 +31,7 @@ async function login(username: string, password: string) {
   return r.body.token as string;
 }
 
-/** Accountant enters a Payment-mode voucher, submits; Super Admin approves. Returns approved voucher. */
+/** Accountant enters a Payment-mode voucher and finalises it (no separate approval step). Returns the approved voucher. */
 async function pay(dateBs: string, headName: string, payeeKey: string, gross: string, vatIncluded: boolean, taxCode: string, extra: object = {}) {
   const c = await as('lekha').post(`/funds/${fund}/vouchers`, {
     dateBs,
@@ -40,10 +40,9 @@ async function pay(dateBs: string, headName: string, payeeKey: string, gross: st
     payment: { expenseAccountId: head[headName], paymentMethod: 'EFT', payees: [{ payeeId: payee[payeeKey], gross, vatIncluded, taxCode, ...extra }] },
   });
   expect(c.status).toBe(201);
-  const s = await as('lekha').post(`/vouchers/${c.body.id}/submit`);
-  expect(s.status).toBe(201);
-  const a = await as('admin').post(`/vouchers/${c.body.id}/approve`);
+  const a = await as('lekha').post(`/vouchers/${c.body.id}/submit`);
   if (a.status !== 201) throw new Error(JSON.stringify(a.body));
+  expect(a.body.status).toBe('APPROVED');
   return (await as('admin').get(`/vouchers/${c.body.id}`)).body;
 }
 
@@ -138,8 +137,7 @@ describe('Client acceptance figures (section 12)', () => {
     const dep = await as('lekha').post(`/funds/${fund}/tax-deposit`, { dateBs: '2082.04.06', rowIds: [pending[0].id], eftRef: 'IRD-001' });
     expect(dep.status).toBe(201);
     expect(dep.body.totalAmount).toBe('1050.00');
-    await as('lekha').post(`/vouchers/${dep.body.id}/submit`).expect(201);
-    const a = await as('admin').post(`/vouchers/${dep.body.id}/approve`);
+    const a = await as('lekha').post(`/vouchers/${dep.body.id}/submit`);
     expect(a.status).toBe(201);
     expect(a.body.number).toBe(161);
     expect(await bankBalance()).toBe('50229938.73');
@@ -233,7 +231,8 @@ describe('No-mistake rules (section 8)', () => {
     expect(s.status).toBe(400);
     expect(s.body.code).toBe('BUDGET_EXCEEDED');
     expect((await as('admin').post(`/vouchers/${c.body.id}/submit`, { budgetOverrideReason: 'x' })).body.code).toBe('BUDGET_EXCEEDED');
-    expect((await as('admin').post(`/vouchers/${c.body.id}/submit`, { budgetOverrideReason: 'मन्त्रालयको स्वीकृति अनुसार' })).status).toBe(201);
+    // An accountant's reason is ignored: only the Super Admin may exceed a budget.
+    expect((await as('lekha').post(`/vouchers/${c.body.id}/submit`, { budgetOverrideReason: 'मन्त्रालयको स्वीकृति अनुसार' })).body.code).toBe('BUDGET_EXCEEDED');
     await as('admin').post(`/vouchers/${c.body.id}/cancel`, { reason: 'test cleanup' }).expect(201);
   });
 
@@ -241,8 +240,7 @@ describe('No-mistake rules (section 8)', () => {
     await as('admin').post('/budget-entries', { fiscalYearId: fy, fundId: grantRecurrent, type: 'APPROPRIATION', accountId: head['कार्यालय संचालन'], amount: '99999999999', note: 'test' }).expect(201);
     // grant fund shares the same bank account; the shared balance is ~4.8 crore
     const c = await as('admin').post(`/funds/${grantRecurrent}/vouchers`, base({ lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '60000000' }, { side: 'CR', accountId: head.BANK, amount: '60000000' }] }));
-    await as('admin').post(`/vouchers/${c.body.id}/submit`).expect(201);
-    const a = await as('admin').post(`/vouchers/${c.body.id}/approve`);
+    const a = await as('admin').post(`/vouchers/${c.body.id}/submit`);
     expect(a.status).toBe(400);
     expect(a.body.code).toBe('INSUFFICIENT_BALANCE');
     await as('admin').post(`/vouchers/${c.body.id}/cancel`, { reason: 'test cleanup' }).expect(201);
@@ -302,8 +300,7 @@ describe('No-mistake rules (section 8)', () => {
   test('approval must follow date order so numbers stay chronological', async () => {
     const lines = [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '100' }, { side: 'CR', accountId: head.BANK, amount: '100' }];
     const c = await as('lekha').post(`/funds/${fund}/vouchers`, base({ dateBs: '2082.04.08', lines }));
-    await as('lekha').post(`/vouchers/${c.body.id}/submit`).expect(201);
-    const a = await as('admin').post(`/vouchers/${c.body.id}/approve`);
+    const a = await as('lekha').post(`/vouchers/${c.body.id}/submit`);
     expect(a.body.code).toBe('VOUCHER_DATE_ORDER');
     await as('lekha').post(`/vouchers/${c.body.id}/cancel`, { reason: 'test cleanup' }).expect(201);
   });
@@ -326,14 +323,14 @@ describe('Roles & audit trail (section 3)', () => {
     }
   });
 
-  test('accountant cannot approve, change budgets, tax rates or users', async () => {
-    const c = await as('lekha').post(`/funds/${fund}/vouchers`, { dateBs: '2082.04.20', narration: 'x', mode: 'MANUAL', lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '1' }, { side: 'CR', accountId: head.BANK, amount: '1' }] });
-    await as('lekha').post(`/vouchers/${c.body.id}/submit`).expect(201);
+  test("accountant cannot finalise someone else's voucher, change budgets, tax rates or users", async () => {
+    const c = await as('admin').post(`/funds/${fund}/vouchers`, { dateBs: '2082.04.20', narration: 'x', mode: 'MANUAL', lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '1' }, { side: 'CR', accountId: head.BANK, amount: '1' }] });
+    expect((await as('lekha').post(`/vouchers/${c.body.id}/submit`)).status).toBe(403);
     expect((await as('lekha').post(`/vouchers/${c.body.id}/approve`)).status).toBe(403);
     expect((await as('lekha').post('/budget-entries', {})).status).toBe(403);
     expect((await as('lekha').post('/tax-rules', {})).status).toBe(403);
     expect((await as('lekha').get('/users')).status).toBe(403);
-    await as('lekha').post(`/vouchers/${c.body.id}/cancel`, { reason: 'cleanup' }).expect(201);
+    await as('admin').post(`/vouchers/${c.body.id}/cancel`, { reason: 'cleanup' }).expect(201);
   });
 
   test('approved vouchers cannot be edited or cancelled', async () => {
@@ -358,7 +355,7 @@ describe('Roles & audit trail (section 3)', () => {
     const v = (await as('auditor').get('/audit/verify')).body;
     expect(v).toEqual({ intact: true, firstBrokenId: null });
     const log = (await as('auditor').get('/audit?entity=Voucher&pageSize=200')).body.items.map((x: { action: string }) => x.action);
-    expect(log).toEqual(expect.arrayContaining(['CREATE', 'SUBMIT', 'APPROVE', 'CANCEL']));
+    expect(log).toEqual(expect.arrayContaining(['CREATE', 'APPROVE', 'CANCEL']));
   });
 
   test('budget sub-heads: only Super Admin adds/edits; duplicates refused; used number is frozen', async () => {
@@ -376,15 +373,6 @@ describe('Roles & audit trail (section 3)', () => {
     const nm = await http().patch(`/api/sub-heads/${c.body.id}`).set('Authorization', `Bearer ${tok.admin}`).send({ nameNe: 'पाथीभरा क्षेत्र विकास समिति (सच्याइएको)' });
     expect(nm.status).toBe(200);
     await as('lekha').post(`/vouchers/${v.body.id}/cancel`, { reason: 'cleanup' }).expect(201);
-  });
-
-  test('rejected voucher returns to draft with comment', async () => {
-    const c = await as('lekha').post(`/funds/${fund}/vouchers`, { dateBs: '2082.04.20', narration: 'x', mode: 'MANUAL', lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '1' }, { side: 'CR', accountId: head.BANK, amount: '1' }] });
-    await as('lekha').post(`/vouchers/${c.body.id}/submit`).expect(201);
-    const r = await as('admin').post(`/vouchers/${c.body.id}/reject`, { comment: 'बिल संलग्न छैन' });
-    expect(r.body.status).toBe('DRAFT');
-    expect(r.body.rejectComment).toBe('बिल संलग्न छैन');
-    await as('lekha').post(`/vouchers/${c.body.id}/cancel`, { reason: 'cleanup' }).expect(201);
   });
 });
 
@@ -406,10 +394,9 @@ describe('आम्दानी (income)', () => {
     const c = await as('lekha').post(`/funds/${fund}/vouchers`, receipt(ticket.id));
     expect(c.status).toBe(201);
     expect(c.body.lines.map((l: { side: string; accountKind: string; amount: string }) => [l.side, l.accountKind, l.amount])).toEqual([['DR', 'BANK', '12500.50'], ['CR', 'REVENUE', '12500.50']]);
-    await as('lekha').post(`/vouchers/${c.body.id}/submit`).expect(201);
     const pending = (await as('admin').get(`/reports/income/INTERNAL?fy=${fy}`)).body;
-    expect(pending.heads.find((h: { id: string }) => h.id === ticket.id).pending).toBe('12500.50');
-    const a = await as('admin').post(`/vouchers/${c.body.id}/approve`);
+    expect(pending.heads.find((h: { id: string }) => h.id === ticket.id).pending).toBe('12500.50'); // draft
+    const a = await as('lekha').post(`/vouchers/${c.body.id}/submit`); // finalises at once
     expect(a.status).toBe(201);
     expect(a.body.number).toBeGreaterThan(0);
 

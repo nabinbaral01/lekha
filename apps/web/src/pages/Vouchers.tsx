@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Ban, CheckCircle2, Pencil, Plus, Printer, Send, Undo2, Wallet } from 'lucide-react';
-import { api, ApiError, post } from '../lib/api';
+import { Ban, CheckCircle2, Pencil, Plus, Printer, Wallet } from 'lucide-react';
+import { api, ApiError, post, type Issue } from '../lib/api';
 import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
 import { FundCrumb, useFund } from '../components/Layout';
@@ -60,7 +60,7 @@ export function VoucherList() {
           <div className="w-44">
             <Select value={status} onChange={(e) => (setStatus(e.target.value), setPage(1))}>
               <option value="">{t('common.all')}</option>
-              {['DRAFT', 'SUBMITTED', 'APPROVED', 'CANCELLED'].map((s) => (
+              {['DRAFT', 'APPROVED', 'CANCELLED'].map((s) => (
                 <option key={s} value={s}>
                   {t(`status.${s}`)}
                 </option>
@@ -141,7 +141,9 @@ export function VoucherView() {
   const q = useQuery({ queryKey: ['voucher', id], queryFn: () => api<F203Data & Record<string, any>>(`/vouchers/${id}`) }); // eslint-disable-line @typescript-eslint/no-explicit-any
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  // Coming from "Save & finalise" when finalising failed: show why, and let the admin give an override reason.
+  const postError = (useLocation().state as { postError?: { status: number; code: string; params: Record<string, string>; issues: Issue[] } } | null)?.postError;
+  const [err, setErr] = useState<unknown>(postError ? new ApiError(postError.status, postError.code, postError.params, postError.issues) : null);
   const [needOverride, setNeedOverride] = useState(false);
 
   if (q.isLoading) return <Spinner />;
@@ -174,7 +176,7 @@ export function VoucherView() {
     await post(`/vouchers/${v.id}/printed`).catch(() => {});
     window.print();
   };
-  const msg: Record<Action, string> = { submit: t('confirm.submit'), approve: t('confirm.approve'), reject: t('confirm.reject'), cancel: t('confirm.cancel'), paid: t('common.markPaid') };
+  const msg: Record<Action, string> = { submit: t('confirm.submit'), approve: t('confirm.finalise'), reject: t('confirm.reject'), cancel: t('confirm.cancel'), paid: t('common.markPaid') };
   const reasonLabel =
     action === 'reject' ? t('voucher.rejectComment') :
     action === 'cancel' ? t('voucher.cancelReason') :
@@ -192,20 +194,11 @@ export function VoucherView() {
                 <Pencil className="h-4 w-4" /> {t('common.edit')}
               </Button>
             )}
-            {v.status === 'DRAFT' && mine && can.write && (
-              <Button onClick={() => (setErr(null), setAction('submit'))}>
-                <Send className="h-4 w-4" /> {t('common.submit')}
+            {/* No approval step: the person who writes the voucher finalises it (it then gets its गो.भौ.नं.). */}
+            {(v.status === 'DRAFT' || v.status === 'SUBMITTED') && mine && can.write && (
+              <Button variant="success" onClick={() => (setErr(null), setNeedOverride(false), setAction('approve'))}>
+                <CheckCircle2 className="h-4 w-4" /> {t('common.finalise')}
               </Button>
-            )}
-            {v.status === 'SUBMITTED' && can.admin && (
-              <>
-                <Button variant="secondary" onClick={() => (setErr(null), setAction('reject'))}>
-                  <Undo2 className="h-4 w-4" /> {t('common.reject')}
-                </Button>
-                <Button variant="success" onClick={() => (setErr(null), setNeedOverride(false), setAction('approve'))}>
-                  <CheckCircle2 className="h-4 w-4" /> {t('common.approve')}
-                </Button>
-              </>
             )}
             {(v.status === 'DRAFT' || v.status === 'SUBMITTED') && mine && can.write && (
               <Button variant="danger" onClick={() => (setErr(null), setAction('cancel'))}>

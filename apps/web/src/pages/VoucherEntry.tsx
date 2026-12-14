@@ -2,7 +2,7 @@ import { KeyboardEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Eye, Plus, Save, Send, Trash2, UserPlus } from 'lucide-react';
+import { CheckCircle2, Eye, Plus, Save, Trash2, UserPlus } from 'lucide-react';
 import { computeTds, formatNepali, parseAmount, toLatinDigits, TdsRounding } from '@pa/core';
 import { api, ApiError, post, put } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -199,7 +199,18 @@ export default function VoucherEntry() {
         return;
       }
       const v = id ? await put<{ id: string; version: number }>(`/vouchers/${id}`, body(confirmDuplicate)) : await post<{ id: string; version: number }>(`/funds/${fund.id}/vouchers`, body(confirmDuplicate));
-      if (kind === 'submit') await post(`/vouchers/${v.id}/submit`, { version: v.version });
+      if (kind === 'submit') {
+        // Finalise straight away (no approval step). If that fails (e.g. over budget), the voucher is already
+        // saved as a draft: open it, with the reason, instead of letting a second click save it twice.
+        try {
+          await post(`/vouchers/${v.id}/approve`, { version: v.version });
+        } catch (x) {
+          qc.invalidateQueries();
+          const e = x instanceof ApiError ? x : new ApiError(0, 'ERROR');
+          nav(`${base}/vouchers/${v.id}`, { state: { postError: { status: e.status, code: e.code, params: e.params, issues: e.issues } } });
+          return;
+        }
+      }
       qc.invalidateQueries();
       nav(`${base}/vouchers/${v.id}`);
     } catch (x) {
@@ -550,7 +561,7 @@ export default function VoucherEntry() {
             <Save className="h-4 w-4" /> {t('common.saveDraft')}
           </Button>
           <Button type="button" busy={busy === 'submit'} onClick={() => act('submit')}>
-            <Send className="h-4 w-4" /> {t('common.save')} + {t('common.submit')}
+            <CheckCircle2 className="h-4 w-4" /> {t('common.saveFinal')}
           </Button>
         </div>
       </form>
