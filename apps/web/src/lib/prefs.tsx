@@ -32,7 +32,7 @@ const write = (k: string, v: string) => {
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation();
   const [lang, setLangState] = useState<'ne' | 'en'>(i18n.language === 'en' ? 'en' : 'ne');
-  const [devanagari, setDevState] = useState(read('pa.dev') === '1');
+  const [devanagari, setDevState] = useState(read('pa.dev') !== '0') // Nepali digits unless the user switched to 123;
   const [dark, setDarkState] = useState(read('pa.theme') === 'dark');
 
   useEffect(() => {

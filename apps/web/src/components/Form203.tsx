@@ -1,6 +1,5 @@
 import { ReactNode } from 'react';
-import { parseAmount, toDevanagariDigits, todayBs } from '@pa/core';
-import { useFmt } from '../lib/prefs';
+import { formatNepali, parseAmount, toDevanagariDigits, todayBs } from '@pa/core';
 import { useSession } from '../lib/session';
 import type { Money } from '../lib/types';
 
@@ -67,7 +66,11 @@ const Opt = ({ on, children }: { on: boolean; children: ReactNode }) => (on ? <b
 /** म.ले.प. फाराम नं. २०३ गोश्वारा भौचर (विनियोजन) — a word-for-word copy of the printed government form. */
 export function Form203({ v }: { v: F203Data }) {
   const { meta } = useSession();
-  const { money, paisa, digits } = useFmt();
+  // Every number on the voucher is in Nepali digits (०-९), whatever the screen's 123/१२३ setting —
+  // amounts, dates, codes, account nos. and also digits typed inside text (project name, narration).
+  const digits = (s: string | number | null | undefined) => toDevanagariDigits(String(s ?? ''));
+  const paisa = (p: bigint) => formatNepali(p, { devanagari: true });
+  const money = (m: string | null | undefined) => (m == null || m === '' ? '' : paisa(parseAmount(m)));
   const org = meta?.org;
   const level = org?.govLevelNe ?? '';
   const isFederal = level.includes('नेपाल');
@@ -78,7 +81,7 @@ export function Form203({ v }: { v: F203Data }) {
   // An income voucher pays nobody: its payer and receipt no. go into the narration, the payee table stays blank.
   const receipt = v.mode === 'RECEIPT' ? v.payees[0] : undefined;
   const payees = receipt ? [] : v.payees;
-  const narration = v.narration.trim().replace(/[।.]+$/, '') + (receipt ? ` — बुझाउने: ${receipt.name}${receipt.billNo ? `, रसिद नं. ${digits(receipt.billNo)}` : ''}` : '');
+  const narration = digits(v.narration.trim().replace(/[।.]+$/, '') + (receipt ? ` — बुझाउने: ${receipt.name}${receipt.billNo ? `, रसिद नं. ${receipt.billNo}` : ''}` : ''));
   const payTotal = payees.reduce((s, p) => s + parseAmount(p.net), 0n);
   const blankLines = Math.max(0, MIN_LINE_ROWS - v.lines.length);
   const blankPayees = Math.max(0, MIN_PAYEE_ROWS - payees.length);
@@ -121,10 +124,10 @@ export function Form203({ v }: { v: F203Data }) {
             भौचरको प्रकार : <Opt on={v.type === 'NORMAL'}>साधारण</Opt>/<Opt on={v.type === 'ADJUSTMENT'}>समायोजन</Opt>/<Opt on={v.type === 'REVERSAL'}>फिर्ता समायोजन</Opt>
           </div>
           <div>
-            बजेट उपशीर्षक नम्बर: <Blank min="min-w-[10rem]">{v.budgetSubHead ? `${digits(v.budgetSubHead.code)} ${v.budgetSubHead.nameNe}` : ''}</Blank>
+            बजेट उपशीर्षक नम्बर: <Blank min="min-w-[10rem]">{v.budgetSubHead ? digits(`${v.budgetSubHead.code} ${v.budgetSubHead.nameNe}`) : ''}</Blank>
           </div>
           <div>
-            आयोजना/कार्यक्रमको नाम: <Blank min="min-w-[14rem]">{v.projectName}</Blank>
+            आयोजना/कार्यक्रमको नाम: <Blank min="min-w-[14rem]">{digits(v.projectName)}</Blank>
           </div>
         </div>
         <div className="space-y-1">
@@ -182,14 +185,14 @@ export function Form203({ v }: { v: F203Data }) {
               <tr key={i}>
                 <td className="text-center">{l.side === 'DR' ? 'डे.' : 'क्रे.'}</td>
                 <td className="text-center">{digits(l.account.code)}</td>
-                <td>{l.account.nameNe}</td>
+                <td>{digits(l.account.nameNe)}</td>
                 <td className="text-center">{digits(l.activityNo)}</td>
                 <td className="text-center">{digits(l.componentNo)}</td>
                 <td className="text-center">{digits(l.account.folioNo)}</td>
-                <td>{l.src1Agency}</td>
-                <td>{l.src1Method}</td>
-                <td>{l.src2Agency}</td>
-                <td>{l.src2Method}</td>
+                <td>{digits(l.src1Agency)}</td>
+                <td>{digits(l.src1Method)}</td>
+                <td>{digits(l.src2Agency)}</td>
+                <td>{digits(l.src2Method)}</td>
                 <td className="num">{lineAmt(l, 'DR')}</td>
                 <td className="num">{lineAmt(l, 'CR')}</td>
               </tr>
@@ -244,9 +247,9 @@ export function Form203({ v }: { v: F203Data }) {
             {payees.map((p) => (
               <tr key={p.sn}>
                 <td className="text-center">{digits(p.sn)}</td>
-                <td>{p.name}</td>
+                <td>{digits(p.name)}</td>
                 <td className="text-center">{digits(p.pan)}</td>
-                <td>{p.bankName}</td>
+                <td>{digits(p.bankName)}</td>
                 <td>{digits(p.accountNo)}</td>
                 <td className="num">{money(p.net)}</td>
                 <td>{digits(p.eftRef)}</td>
