@@ -16,7 +16,7 @@ const en: typeof ne = {
     print: 'Print', search: 'Search...', all: 'All', loading: 'Loading...', total: 'Total', edit: 'Edit', view: 'View', confirm: 'Confirm',
     close: 'Close', yes: 'Yes', no: 'No', add: 'Add', back: 'Back', preview: 'Preview', date: 'Date', amount: 'Amount', from: 'From', to: 'To',
     actions: 'Actions', none: 'None', comingSoon: 'Available in the next phase', fiscalYear: 'FY', page: 'Page', of: 'of', reason: 'Reason',
-    markPaid: 'Mark paid', paid: 'Paid', optional: 'optional', remove: 'Remove', apply: 'Apply', create: 'Create', name: 'Name',
+    markPaid: 'Mark paid', paid: 'Paid', optional: 'optional', requiredHint: 'marks a required field.', remove: 'Remove', apply: 'Apply', create: 'Create', name: 'Name',
     language: 'Language', digits: 'Digits', theme: 'Theme', light: 'Light', dark: 'Dark', printedBy: 'Printed by', printedOn: 'Printed on', yesConfirm: 'Yes, confirm',
     noData: 'Nothing to show', remaining: 'Remaining', allocated: 'Allocated', spent: 'Spent', pending: 'In process', today: 'Today', status: 'Status', type: 'Type',
   },

@@ -76,6 +76,8 @@ export default function VoucherEntry() {
   const [lines, setLines] = useState<ManualLine[]>([emptyLine('DR'), emptyLine('CR')]);
   const [version, setVersion] = useState<number | undefined>();
   const [err, setErr] = useState<unknown>(null);
+  // An error message is about what was sent: once the user edits the form again, it no longer applies.
+  useEffect(() => setErr(null), [h, pay, rows, lines, mode]);
   const [warn, setWarn] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<F203Data | null>(null);
@@ -222,11 +224,14 @@ export default function VoucherEntry() {
       <PageTitle actions={<Badge tone="primary">{t('voucher.form')}</Badge>}>
         {t('nav.voucherEntry')} — {name(fund)}
       </PageTitle>
+      <p className="no-print -mt-2 mb-3 text-sm text-subtle">
+        <span className="text-danger">*</span> {t('common.requiredHint')}
+      </p>
 
       <form onKeyDown={enterToNext} onSubmit={(e) => e.preventDefault()} className="space-y-4">
         {/* Header (Form 203 top section) */}
         <Card className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label={t('common.date')}>
+          <Field required label={t('common.date')}>
             <BsDateInput autoFocus value={h.dateBs} onChange={(v) => setH({ ...h, dateBs: v })} min={fy.startBs} max={fy.endBs} />
           </Field>
           <Field label={t('voucher.type')}>
@@ -271,7 +276,7 @@ export default function VoucherEntry() {
           <>
             <Card className="space-y-4 p-4">
               <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-                <Field label={`१. ${t('entry.head')}`}>
+                <Field required label={`१. ${t('entry.head')}`}>
                   <Combobox
                     // Only this year's programme (heads with a budget) unless the user asks for all heads;
                     // the chosen head always stays in the list.
@@ -297,7 +302,7 @@ export default function VoucherEntry() {
                     </label>
                   )}
                 </Field>
-                <Field label={t('entry.method')}>
+                <Field required label={t('entry.method')}>
                   <Select value={pay.paymentMethod} onChange={(e) => setPay({ ...pay, paymentMethod: e.target.value })}>
                     <option value="EFT">{t('entry.EFT')}</option>
                     <option value="CHEQUE">{t('entry.CHEQUE')}</option>
@@ -354,7 +359,7 @@ export default function VoucherEntry() {
                     )}
                   </div>
                   <div className="grid gap-4 lg:grid-cols-[2fr_1fr_1fr]">
-                    <Field label={t('entry.payee')} hint={p ? `PAN ${digits(p.pan || '—')} · ${p.bankName} ${digits(p.accountNo)}${p.vatRegistered ? ' · VAT' : ''}` : undefined}>
+                    <Field required label={t('entry.payee')} hint={p ? `PAN ${digits(p.pan || '—')} · ${p.bankName} ${digits(p.accountNo)}${p.vatRegistered ? ' · VAT' : ''}` : undefined}>
                       <Combobox
                         items={payees.data ?? []}
                         value={r.payeeId}
@@ -377,10 +382,10 @@ export default function VoucherEntry() {
                     </Field>
                   </div>
                   <div className="grid gap-4 lg:grid-cols-[1fr_1fr_2fr]">
-                    <Field label={`३. ${t('entry.bill')}`}>
+                    <Field required label={`३. ${t('entry.bill')}`}>
                       <Input inputMode="decimal" className="text-right text-lg tabular-nums" value={r.gross} invalid={!!r.gross && !amt(r.gross)} onChange={(e) => setRow(i, { gross: e.target.value })} />
                     </Field>
-                    <Field label={t('entry.taxType')}>
+                    <Field required label={t('entry.taxType')}>
                       <Select value={r.taxCode} onChange={(e) => setRow(i, { taxCode: e.target.value })}>
                         {meta.taxRules.map((tr) => (
                           <option key={tr.code} value={tr.code}>
@@ -403,13 +408,13 @@ export default function VoucherEntry() {
                   {(r.override || r.taxCode === 'EXEMPT') && (
                     <div className="grid gap-4 sm:grid-cols-[1fr_3fr]">
                       {r.override ? (
-                        <Field label={t('entry.tds')}>
+                        <Field required label={t('entry.tds')}>
                           <Input inputMode="decimal" className="text-right tabular-nums" value={r.tdsOverride} onChange={(e) => setRow(i, { tdsOverride: e.target.value })} />
                         </Field>
                       ) : (
                         <div />
                       )}
-                      <Field label={t('entry.overrideReason')}>
+                      <Field required label={t('entry.overrideReason')}>
                         <Input value={r.tdsOverrideReason} invalid={r.tdsOverrideReason.trim().length < 5} onChange={(e) => setRow(i, { tdsOverrideReason: e.target.value })} />
                       </Field>
                     </div>
@@ -522,7 +527,7 @@ export default function VoucherEntry() {
         )}
 
         <Card className="p-4">
-          <Field label={t('voucher.narration')}>
+          <Field required label={t('voucher.narration')}>
             <Textarea value={h.narration} onChange={(e) => setH({ ...h, narration: e.target.value })} />
           </Field>
         </Card>

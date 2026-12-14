@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -52,6 +52,7 @@ export default function IncomePage() {
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
+  useEffect(() => setErr(null), [f]); // an old error no longer applies once the form is edited
   const [done, setDone] = useState(false);
 
   if (SRC !== 'INTERNAL' && SRC !== 'GRANT') return null;
@@ -176,18 +177,21 @@ export default function IncomePage() {
 
         {can.write && (
           <Card className="p-5">
-            <h2 className="mb-4 text-lg font-semibold">{t('income.new')}</h2>
+            <h2 className="mb-1 text-lg font-semibold">{t('income.new')}</h2>
+            <p className="mb-4 text-sm text-subtle">
+              <span className="text-danger">*</span> {t('common.requiredHint')}
+            </p>
             <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-              <Field label={t('common.date')}>
+              <Field required label={t('common.date')}>
                 <BsDateInput value={f.dateBs} onChange={(v) => setF({ ...f, dateBs: v })} min={fy.startBs} max={fy.endBs} />
               </Field>
-              <Field label={t('income.fund')} hint={t('income.fundHint')}>
+              <Field required label={t('income.fund')} hint={t('income.fundHint')}>
                 <Select value={f.nature} onChange={(e) => setF({ ...f, nature: e.target.value as Nature })}>
                   <option value="RECURRENT">{t('nav.RECURRENT')}</option>
                   <option value="CAPITAL">{t('nav.CAPITAL')}</option>
                 </Select>
               </Field>
-              <Field label={t('income.head')} className="sm:col-span-2">
+              <Field required label={t('income.head')} className="sm:col-span-2">
                 <Select value={f.headId} onChange={(e) => setF({ ...f, headId: e.target.value })}>
                   <option value="">{t('income.chooseHead')}</option>
                   {heads
@@ -199,22 +203,22 @@ export default function IncomePage() {
                     ))}
                 </Select>
               </Field>
-              <Field label={`${t('common.amount')} (रु.)`}>
+              <Field required label={`${t('common.amount')} (रु.)`}>
                 <Input inputMode="decimal" className="text-right tabular-nums" value={f.amount} invalid={!!f.amount && !amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
               </Field>
-              <Field label={t('income.depositTo')}>
+              <Field required label={t('income.depositTo')}>
                 <Select value={f.depositTo} onChange={(e) => setF({ ...f, depositTo: e.target.value as 'BANK' | 'CASH' })}>
                   <option value="BANK">{t('income.BANK')}</option>
                   <option value="CASH">{t('income.CASH')}</option>
                 </Select>
               </Field>
-              <Field label={t('income.receivedFrom')}>
+              <Field required label={t('income.receivedFrom')}>
                 <Input value={f.receivedFrom} onChange={(e) => setF({ ...f, receivedFrom: e.target.value })} />
               </Field>
               <Field label={`${t('income.receiptNo')} (${t('common.optional')})`}>
                 <Input value={f.receiptNo} onChange={(e) => setF({ ...f, receiptNo: e.target.value })} />
               </Field>
-              <Field label={t('voucher.narration')} className="sm:col-span-2">
+              <Field required label={t('voucher.narration')} className="sm:col-span-2">
                 <Input value={f.narration} placeholder={head ? t('income.narration', { head: head.nameNe }) : ''} onChange={(e) => setF({ ...f, narration: e.target.value })} />
               </Field>
               <div className="sm:col-span-2">

@@ -62,10 +62,18 @@ export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLS
   );
 }
 
-export function Field({ label, children, hint, className }: { label: ReactNode; children: ReactNode; hint?: ReactNode; className?: string }) {
+/** Form field with label. required → red asterisk after the label (the field must be filled to save). */
+export function Field({ label, children, hint, className, required }: { label: ReactNode; children: ReactNode; hint?: ReactNode; className?: string; required?: boolean }) {
   return (
     <label className={cx('block', className)}>
-      <span className="mb-1 block text-sm font-medium text-subtle">{label}</span>
+      <span className="mb-1 block text-sm font-medium text-subtle">
+        {label}
+        {required && (
+          <span className="text-danger" aria-hidden="true">
+            {' '}*
+          </span>
+        )}
+      </span>
       {children}
       {hint && <span className="mt-1 block text-xs text-subtle">{hint}</span>}
     </label>

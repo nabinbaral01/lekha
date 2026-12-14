@@ -14,7 +14,7 @@ const ne = {
     print: 'प्रिन्ट', search: 'खोज्नुहोस्...', all: 'सबै', loading: 'लोड हुँदैछ...', total: 'जम्मा', edit: 'सम्पादन', view: 'हेर्नुहोस्', confirm: 'पक्का गर्नुहोस्',
     close: 'बन्द', yes: 'हो', no: 'होइन', add: 'थप्नुहोस्', back: 'पछाडि', preview: 'पूर्वावलोकन', date: 'मिति', amount: 'रकम', from: 'देखि', to: 'सम्म',
     actions: 'कार्य', none: 'कुनै पनि छैन', comingSoon: 'अर्को चरणमा उपलब्ध हुनेछ', fiscalYear: 'आ.व.', page: 'पृष्ठ', of: 'मध्ये', reason: 'कारण',
-    markPaid: 'भुक्तानी भएको', paid: 'भुक्तानी भयो', optional: 'ऐच्छिक', remove: 'हटाउनुहोस्', apply: 'लागू गर्नुहोस्', create: 'सिर्जना गर्नुहोस्', name: 'नाम',
+    markPaid: 'भुक्तानी भएको', paid: 'भुक्तानी भयो', optional: 'ऐच्छिक', requiredHint: 'चिन्ह भएका विवरण अनिवार्य छन्।', remove: 'हटाउनुहोस्', apply: 'लागू गर्नुहोस्', create: 'सिर्जना गर्नुहोस्', name: 'नाम',
     language: 'भाषा', digits: 'अङ्क', theme: 'थिम', light: 'उज्यालो', dark: 'अँध्यारो', printedBy: 'प्रिन्ट गर्ने', printedOn: 'प्रिन्ट मिति', yesConfirm: 'हो, पक्का',
     noData: 'कुनै विवरण छैन', remaining: 'बाँकी', allocated: 'विनियोजित', spent: 'खर्च', pending: 'प्रक्रियामा', today: 'आज', status: 'अवस्था', type: 'प्रकार',
   },
