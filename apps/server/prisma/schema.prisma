@@ -93,6 +93,7 @@ model Organization {
   districtEn   String  @default("")
   pan          String  @default("")
   logoPath     String?
+  logo         String? // data:image/...;base64 — shown in the top bar and on report headers
   licenseKey   String?
   licenseUntil DateTime?
 

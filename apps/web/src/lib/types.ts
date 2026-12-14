@@ -13,6 +13,7 @@ export interface Org {
   id: string; nameNe: string; nameEn: string; govLevelNe: string; govLevelEn: string; ministryNe: string; ministryEn: string; officeCode: string;
   addressNe: string; addressEn: string; districtNe: string; districtEn: string; pan: string; tdsRounding: string; vatRateBp: number; sessionIdleMinutes: number;
   accountsHeadName: string; accountsHeadPost: string; officeHeadName: string; officeHeadPost: string;
+  logo?: string | null; // data:image/... URL
 }
 export interface Meta { org: Org; funds: Fund[]; fiscalYears: FiscalYear[]; currentFiscalYearId: string | null; todayBs: string; subHeads: { id: string; code: string; nameNe: string; nameEn: string }[]; taxRules: TaxRule[] }
 export interface Account { id: string; kind: string; code: string; activityNo: string; nameNe: string; nameEn: string; nature: Nature | null; source: Source | null; folioNo: string; bankName: string; bankBranch: string; accountNo: string; active: boolean }

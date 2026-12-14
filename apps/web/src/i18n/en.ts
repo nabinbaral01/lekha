@@ -72,6 +72,7 @@ const en: typeof ne = {
   statement: { title: 'Budget Statement', expDesc: 'Expense description', allocated: 'Appropriated Rs.', spent: 'Total spent Rs.', saving: 'Saving Rs.', district: 'District', titleFor: '{{nature}} budget statement' },
   tds: { pendingTitle: 'TDS withheld, not yet deposited', deposit: 'Create tax-deposit voucher', selected: 'Selected', voucher: 'Voucher', gross: 'Gross', depositing: 'Deposit in process', eftRef: 'Revenue deposit ref.' },
   admin: {
+    logo: 'Organisation logo', noLogo: 'No logo', uploadLogo: 'Upload logo', changeLogo: 'Change logo', logoHelp: 'Choose a PNG or JPG image. It appears in the top bar and on printed reports.',
     excelExport: 'Export to Excel', excelImport: 'Import from Excel', excelRow: 'Excel row', importAction: 'What happens', budgetNow: 'Budget now', budgetNew: 'New budget',
     importPreview: 'This is what will happen in {{fund}}, FY {{fy}}. Check it and press "Apply" — nothing is saved yet.', importApply: 'Apply', importDone: 'Budget imported from Excel.', 
     import_create: 'New head + budget', import_rename: 'Rename + budget', import_same: 'Budget only',
@@ -120,6 +121,7 @@ const en: typeof ne = {
     LINE_AMOUNT_POSITIVE: 'Line {{line}}: amount must be more than zero.',
     LINE_SIDE_INVALID: 'Line {{line}}: choose debit or credit.',
     ACCOUNT_INACTIVE: 'Line {{line}}: "{{account}}" is inactive.',
+    LOGO_INVALID: 'This image could not be read — choose a PNG or JPG image.', E_LOGO_INVALID: 'This image could not be read — choose a PNG or JPG image.',
     IMPORT_EMPTY: 'No rows found in the Excel file (row 1 is the header).', IMPORT_BAD_FILE: 'This file could not be read — choose an .xlsx (Excel) file.',
     IMPORT_ROW_INCOMPLETE: 'Code or name is missing.', IMPORT_DUPLICATE_ROW: 'This code/activity no. appears twice in the file.', IMPORT_BELOW_SPENT: 'Budget cannot be set below what is already spent.',
     HEAD_SOURCE_MISMATCH: '"{{account}}" belongs to the other source (internal/grant) and cannot be used in this fund.',

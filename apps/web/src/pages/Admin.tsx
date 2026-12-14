@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Download, Lock, LockOpen, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { BUDGET_COLUMNS, BudgetRow, downloadXlsx, readBudgetXlsx } from '../lib/excel';
 import { BS_MONTHS_EN, BS_MONTHS_NE, fiscalMonths, toLatinDigits } from '@pa/core';
-import { api, ApiError, del, patch, post } from '../lib/api';
+import { api, ApiError, del, patch, post, put } from '../lib/api';
 import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
 import type { Account, BudgetHead, Org, Payee, Role, TaxRule } from '../lib/types';
@@ -91,6 +91,8 @@ function OrgTab() {
     s.run(() => patch('/organization', Object.fromEntries(keys.map((k) => [k, (rest as Record<string, unknown>)[k]]))));
   };
   return (
+    <div className="space-y-4">
+    <LogoCard />
     <Card className="p-4">
       <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
         {txt('nameNe', `${t('common.name')} (नेपाली)`)}
@@ -129,6 +131,57 @@ function OrgTab() {
           <Button busy={s.busy}>{t('common.save')}</Button>
         </div>
       </form>
+    </Card>
+    </div>
+  );
+}
+
+/** Shrinks an image file in the browser to at most 320 px (keeps transparency for PNG/WebP). */
+function shrinkImage(file: File, max = 320): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(file.type === 'image/jpeg' ? c.toDataURL('image/jpeg', 0.9) : c.toDataURL('image/png'));
+    };
+    img.onerror = () => (URL.revokeObjectURL(url), reject(new ApiError(0, 'LOGO_INVALID')));
+    img.src = url;
+  });
+}
+
+/** संस्थाको लोगो: shown in the top bar and on every report/printout header. */
+function LogoCard() {
+  const { t } = useTranslation();
+  const { meta } = useSession();
+  const s = useSave();
+  const logo = meta?.org.logo ?? null;
+  const upload = (file: File | undefined) => file && s.run(async () => put('/organization/logo', { logo: await shrinkImage(file) }));
+  return (
+    <Card className="flex flex-wrap items-center gap-4 p-4">
+      <div className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed border-border bg-muted">
+        {logo ? <img src={logo} alt={t('admin.logo')} className="max-h-full max-w-full object-contain" /> : <span className="px-2 text-center text-xs text-subtle">{t('admin.noLogo')}</span>}
+      </div>
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="font-medium">{t('admin.logo')}</div>
+        <div className="text-sm text-subtle">{t('admin.logoHelp')}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted">
+            <Upload className="h-4 w-4" /> {logo ? t('admin.changeLogo') : t('admin.uploadLogo')}
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+          {logo && (
+            <Button size="sm" variant="ghost" busy={s.busy} onClick={() => s.run(() => put('/organization/logo', { logo: null }))}>
+              <Trash2 className="h-4 w-4 text-danger" /> {t('common.remove')}
+            </Button>
+          )}
+          <Saved ok={s.ok} />
+        </div>
+        <ErrorBox error={s.err} />
+      </div>
     </Card>
   );
 }

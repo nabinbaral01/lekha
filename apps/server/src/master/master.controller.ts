@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import { fiscalYearFromStart, isValidPan, todayBs } from '@pa/core';
@@ -52,10 +52,30 @@ export class MasterController {
     );
     if (p.pan && !isValidPan(p.pan)) throw new AppError('PAN_INVALID');
     return this.prisma.$transaction(async (tx) => {
-      const before = await tx.organization.findUniqueOrThrow({ where: { id: a.orgId } });
-      const after = await tx.organization.update({ where: { id: a.orgId }, data: p });
+      // The logo image is audited by setLogo; keep it out of this snapshot.
+      const { logo: _before, ...before } = await tx.organization.findUniqueOrThrow({ where: { id: a.orgId } });
+      const { logo: _after, ...after } = await tx.organization.update({ where: { id: a.orgId }, data: p });
       await this.audit.record(tx, a, 'UPDATE', 'Organization', a.orgId, before, after);
       return after;
+    });
+  }
+
+  /**
+   * Organisation logo: a PNG/JPEG/WebP data: URL already shrunk by the browser (≤ ~300 KB), or null to
+   * remove it. The audit trail records that the logo changed (and its size), not the image itself.
+   */
+  @Roles('SUPER_ADMIN')
+  @Put('organization/logo')
+  async setLogo(@CurrentActor() a: Actor, @Body() body: unknown) {
+    const { logo } = parse(
+      z.object({ logo: z.string().max(400_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'E_LOGO_INVALID').nullable() }),
+      body,
+    );
+    return this.prisma.$transaction(async (tx) => {
+      const before = await tx.organization.findUniqueOrThrow({ where: { id: a.orgId }, select: { logo: true } });
+      await tx.organization.update({ where: { id: a.orgId }, data: { logo } });
+      await this.audit.record(tx, a, 'UPDATE', 'Organization', a.orgId, { logo: before.logo ? `image (${before.logo.length} bytes)` : null }, { logo: logo ? `image (${logo.length} bytes)` : null });
+      return { ok: true };
     });
   }
 

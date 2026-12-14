@@ -43,6 +43,7 @@ export function ReportHeader({ title, sub }: { title: ReactNode; sub?: ReactNode
   const { t } = useTranslation();
   return (
     <div className="mb-3 text-center">
+      {meta?.org.logo && <img src={meta.org.logo} alt="" className="mx-auto mb-1 h-14 w-auto object-contain print:h-12" />}
       <div className="text-base font-bold">{name(meta?.org)}</div>
       <div>{lang === 'ne' ? meta?.org.districtNe : meta?.org.districtEn}</div>
       <div className="mt-1 text-base font-semibold">{title}</div>
