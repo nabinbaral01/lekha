@@ -154,7 +154,6 @@ const en: typeof ne = {
     DUPLICATE_AMOUNT: '"{{name}}" was already paid Rs. {{amount}} on this date.',
     BUDGET_EXCEEDED: '"{{account}}" has only Rs. {{available}} budget left; this voucher needs Rs. {{needed}}.',
     INSUFFICIENT_BALANCE: '"{{account}}" balance is only Rs. {{balance}}; cannot pay Rs. {{needed}}.',
-    VOUCHER_DATE_ORDER: 'This date is before the last approved voucher no. {{number}} ({{last}}). Fix the date order.',
     VOUCHER_NOT_DRAFT: 'Only draft vouchers can be changed or submitted.',
     VOUCHER_NOT_SUBMITTED: 'Only submitted vouchers can be approved or sent back.',
     VOUCHER_NOT_CANCELLABLE: 'Approved vouchers cannot be cancelled; create an adjustment or reversal voucher.',

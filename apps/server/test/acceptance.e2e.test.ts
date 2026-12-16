@@ -298,12 +298,17 @@ describe('No-mistake rules (section 8)', () => {
     expect(r.status).toBe(400);
   });
 
-  test('approval must follow date order so numbers stay chronological', async () => {
+  test('a voucher may be dated before vouchers already posted; the cash book still lists by date', async () => {
     const lines = [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '100' }, { side: 'CR', accountId: head.BANK, amount: '100' }];
     const c = await as('lekha').post(`/funds/${fund}/vouchers`, base({ dateBs: '2082.04.08', lines }));
     const a = await as('lekha').post(`/vouchers/${c.body.id}/submit`);
-    expect(a.body.code).toBe('VOUCHER_DATE_ORDER');
-    await as('lekha').post(`/vouchers/${c.body.id}/cancel`, { reason: 'test cleanup' }).expect(201);
+    expect(a.status).toBe(201);
+    const months = (await as('admin').get(`/reports/cash-book/${fund}?fy=${fy}`)).body.months as { rows: { number: number; dateBs: string }[] }[];
+    const rows = months.flatMap((m) => m.rows);
+    const dates = rows.map((r) => r.dateBs);
+    expect(dates).toEqual([...dates].sort());
+    const at = rows.findIndex((r) => r.number === a.body.number);
+    expect(rows.slice(at + 1).some((r) => r.number < a.body.number)).toBe(true); // a lower number with a later date
   });
 });
 

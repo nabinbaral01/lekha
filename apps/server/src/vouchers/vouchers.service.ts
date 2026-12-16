@@ -430,7 +430,8 @@ export class VouchersService {
   /**
    * Finalise (post) a voucher: DRAFT or SUBMITTED → APPROVED with the next गो.भौ.नं. There is no separate
    * approval step any more; whoever may write vouchers posts their own (the admin can post anyone's).
-   * All checks still apply: open period, date order, budget (only the admin may exceed it, with a reason),
+   * The date may be earlier than vouchers already posted: numbers follow posting order, books follow the date.
+   * All checks still apply: open period, budget (only the admin may exceed it, with a reason),
    * bank/cash balance and tax-deposit totals.
    */
   async approve(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string }) {
@@ -444,9 +445,6 @@ export class VouchersService {
         this.assertOwnerOrAdmin(actor, v);
         const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id: v.fiscalYearId } });
         await assertPeriodOpen(tx, fy, v.dateBs);
-
-        const last = await tx.voucher.findFirst({ where: { fundId: v.fundId, fiscalYearId: v.fiscalYearId, status: 'APPROVED' }, orderBy: { dateAd: 'desc' } });
-        if (last && v.dateAd < last.dateAd) throw fail('VOUCHER_DATE_ORDER', { last: last.dateBs, number: String(last.number) });
 
         const override = await this.assertBudget(tx, v, actor, opts.budgetOverrideReason ?? v.budgetOverrideReason);
         await this.assertBalances(tx, v);
