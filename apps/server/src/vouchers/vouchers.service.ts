@@ -339,8 +339,7 @@ export class VouchersService {
     const accs = await this.accountsById(this.prisma, actor.orgId, c.lines.map((l) => l.accountId));
     return {
       total: c.total,
-      wordsNe: amountInWords(c.total, 'ne'),
-      wordsEn: amountInWords(c.total, 'en'),
+      ...this.words(c.total, c.lines, input.type),
       lines: c.lines.map((l) => ({ ...l, account: this.accountView(accs.get(l.accountId)!) })),
       payees: c.payees,
     };
@@ -606,6 +605,18 @@ export class VouchersService {
 
   // ───────────────────────────── queries ─────────────────────────────
 
+  /**
+   * जम्मा रकम अक्षरमा: the office writes the money actually paid, i.e. the voucher total less the TDS withheld
+   * (TDS credit; on a reversal the withheld TDS is the debit). A tax-deposit voucher withholds nothing itself,
+   * so it keeps its full amount.
+   */
+  private words(total: bigint, lines: { side: string; accountKind?: string; amount: bigint | number }[], type?: string) {
+    const side = type === 'REVERSAL' ? 'DR' : 'CR';
+    const tds = lines.reduce((s, l) => (l.accountKind === 'TDS_PAYABLE' && l.side === side ? s + BigInt(l.amount) : s), 0n);
+    const paid = total > tds ? total - tds : total;
+    return { wordsNe: amountInWords(paid, 'ne'), wordsEn: amountInWords(paid, 'en') };
+  }
+
   accountView(a: LedgerAccount) {
     return { id: a.id, kind: a.kind, code: a.code, activityNo: a.activityNo, nameNe: a.nameNe, nameEn: a.nameEn, folioNo: a.folioNo, source: a.source };
   }
@@ -624,8 +635,7 @@ export class VouchersService {
       fiscalYear: { id: fy.id, code: fy.code },
       budgetSubHead: subHead,
       totals: { debit, credit },
-      wordsNe: amountInWords(v.totalAmount, 'ne'),
-      wordsEn: amountInWords(v.totalAmount, 'en'),
+      ...this.words(v.totalAmount, v.lines, v.type),
       lines: v.lines.map((l) => ({ ...l, account: this.accountView(accs.get(l.accountId)!) })),
       signatures: {
         prepared: { ...users.get(v.preparedById), at: v.preparedAt },

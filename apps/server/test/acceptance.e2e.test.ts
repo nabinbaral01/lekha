@@ -126,7 +126,7 @@ describe('Client acceptance figures (section 12)', () => {
     expect(v.payees[0].tds).toBe('1050.00');
     expect(v.payees[0].net).toBe('78050.00');
     expect(v.totals).toEqual({ debit: '79100.00', credit: '79100.00' });
-    expect(v.wordsNe).toBe('रु. उनासी हजार एक सय मात्र');
+    expect(v.wordsNe).toBe('रु. अठहत्तर हजार पचास मात्र'); // in words: the amount paid, after TDS
     expect(await bankBalance()).toBe('50230988.73');
   });
 
@@ -140,6 +140,7 @@ describe('Client acceptance figures (section 12)', () => {
     const a = await as('lekha').post(`/vouchers/${dep.body.id}/submit`);
     expect(a.status).toBe(201);
     expect(a.body.number).toBe(161);
+    expect((await as('admin').get(`/vouchers/${dep.body.id}`)).body.wordsNe).toBe('रु. एक हजार पचास मात्र'); // a TDS deposit keeps its full amount
     expect(await bankBalance()).toBe('50229938.73');
     expect((await as('lekha').get(`/funds/${fund}/tds/pending?fy=${fy}`)).body).toHaveLength(0);
   });
