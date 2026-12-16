@@ -50,8 +50,6 @@ export interface F203Data {
   signatures?: { prepared?: Signer | null; submitted?: Signer | null; approved?: Signer | null };
 }
 
-const ATTACHMENTS =
-  'भुक्तानी कारोबारको सिफारिस पत्र (म.ले.प.फाराम नं २०२, पेस्की माग फाराम मलेप फाराम २०२क) र कारोबार पुष्टि हुने लेखा निर्देशिकाले तोकेको अन्य कागजात संलग्न गरिएको छ।';
 
 const MIN_LINE_ROWS = 5; // the paper form has 5 ruled rows
 const MIN_PAYEE_ROWS = 2;
@@ -227,8 +225,6 @@ export function Form203({ v }: { v: F203Data }) {
         ( <Blank min="min-w-[28rem]">{narration}</Blank> । )
       </div>
 
-      <p className="mt-2">{ATTACHMENTS}</p>
-
       {/* ── Payee table ────────────────────────────────────── */}
       <div className="mt-2 font-semibold">(भुक्तानी प्रयोजनका लागि)</div>
       <div className="overflow-x-auto">
@@ -277,15 +273,15 @@ export function Form203({ v }: { v: F203Data }) {
       </div>
 
       {/* ── Signatures ─────────────────────────────────────── */}
-      <div className="mt-6 grid grid-cols-3 gap-6 print:mt-4">
+      {/* Two, as the office signs: who entered the voucher presents it (पेस गर्ने); no separate तयार गर्ने. */}
+      <div className="mt-6 grid grid-cols-2 gap-6 print:mt-4">
         {([
-          ['prepared', 'तयार गर्ने'],
-          ['submitted', 'पेस गर्ने'],
+          ['prepared', 'पेस गर्ने'],
           ['approved', 'स्वीकृत गर्ने'],
         ] as const).map(([k, label], i) => {
           const s = v.signatures?.[k];
           return (
-            <div key={k} className={i === 1 ? 'justify-self-center' : i === 2 ? 'justify-self-end' : ''}>
+            <div key={k} className={i === 1 ? 'justify-self-end' : ''}>
               <div className="space-y-1.5 print:space-y-1">
                 <div>
                   {label} :<Blank min="min-w-[7rem]" />
