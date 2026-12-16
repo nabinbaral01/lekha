@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AccountKind, LedgerAccount, Prisma, Side, VoucherType } from '@prisma/client';
 import {
-  amountInWords, buildPaymentLines, buildTaxDepositLines, computeTds, formatNepali, isValidPan, LineLike, parseBs, validateLines,
+  amountInWords, buildPaymentLines, buildTaxDepositLines, computeTds, formatNepali, isValidPan, LineLike, parseBs, toDevanagariDigits, validateLines,
   ValidationIssue, voucherTotals,
 } from '@pa/core';
 import { PrismaService, Tx } from '../prisma.service';
@@ -93,6 +93,15 @@ const voucherInclude = {
   fund: true,
   attachments: { select: { id: true, kind: true, fileName: true, mime: true, size: true, uploadedAt: true } },
 } satisfies Prisma.VoucherInclude;
+
+export interface FinaliseOptions {
+  version?: number;
+  budgetOverrideReason?: string;
+  /** The user has confirmed that the bank/cash balance may go below zero. */
+  allowNegative?: boolean;
+  /** कर जम्मा together with the payment: also post a tax-deposit voucher for the TDS this voucher withholds. */
+  taxDeposit?: { dateBs: string; eftRef?: string };
+}
 
 @Injectable()
 export class VouchersService {
@@ -423,7 +432,7 @@ export class VouchersService {
   }
 
   /** The approval step was removed: "submit" now finalises the voucher straight away (see approve). */
-  async submit(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string; allowNegative?: boolean }) {
+  async submit(actor: Actor, id: string, opts: FinaliseOptions) {
     return this.approve(actor, id, opts);
   }
 
@@ -433,44 +442,66 @@ export class VouchersService {
    * The date may be earlier than vouchers already posted: numbers follow posting order, books follow the date.
    * All checks still apply: open period, budget (only the admin may exceed it, with a reason),
    * bank/cash balance and tax-deposit totals.
+   *
+   * With opts.taxDeposit the TDS withheld by this voucher is deposited by a second voucher with the next number:
+   *   payment  Dr expense (gross) / Cr bank (net) / Cr TDS payable (tax)
+   *   deposit  Dr TDS payable (tax) / Cr bank (tax)
+   * Both are posted in one transaction: if either is refused, neither is posted.
    */
-  async approve(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string; allowNegative?: boolean }) {
+  async approve(actor: Actor, id: string, opts: FinaliseOptions) {
     return this.prisma.$transaction(
       async (tx) => {
         // Serialise approvals per organisation: balance checks and numbering must see a stable ledger.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'approve:' + actor.orgId}))`;
-        const v = await this.loadForChange(tx, actor, id);
-        this.assertVersion(v, opts.version);
-        if (v.status !== 'SUBMITTED' && v.status !== 'DRAFT') throw Conflict('VOUCHER_NOT_DRAFT');
-        this.assertOwnerOrAdmin(actor, v);
-        const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id: v.fiscalYearId } });
-        await assertPeriodOpen(tx, fy, v.dateBs);
+        const posted = await this.post(tx, actor, id, opts);
+        if (!opts.taxDeposit) return posted;
 
-        const override = await this.assertBudget(tx, v, actor, opts.budgetOverrideReason ?? v.budgetOverrideReason);
-        if (!opts.allowNegative) await this.assertBalances(tx, v);
-        if (v.mode === 'TAX_DEPOSIT') {
-          const rows = await tx.voucherPayee.aggregate({ where: { depositVoucherId: v.id }, _sum: { tds: true } });
-          if ((rows._sum.tds ?? 0n) !== v.totalAmount) throw fail('TAX_DEPOSIT_MISMATCH');
-        }
-
-        await tx.voucherCounter.upsert({ where: { fundId_fiscalYearId: { fundId: v.fundId, fiscalYearId: v.fiscalYearId } }, create: { fundId: v.fundId, fiscalYearId: v.fiscalYearId }, update: {} });
-        const [counter] = await tx.$queryRaw<{ nextNumber: number }[]>`
-          SELECT "nextNumber" FROM "VoucherCounter" WHERE "fundId" = ${v.fundId} AND "fiscalYearId" = ${v.fiscalYearId} FOR UPDATE`;
-        await tx.voucherCounter.update({ where: { fundId_fiscalYearId: { fundId: v.fundId, fiscalYearId: v.fiscalYearId } }, data: { nextNumber: counter.nextNumber + 1 } });
-
-        const after = await tx.voucher.update({
-          where: { id },
-          data: {
-            status: 'APPROVED', number: counter.nextNumber, approvedById: actor.userId, approvedAt: new Date(), budgetOverrideReason: override, rejectComment: null, version: { increment: 1 },
-            ...(v.status === 'DRAFT' ? { submittedById: actor.userId, submittedAt: new Date() } : {}),
-          },
-          include: voucherInclude,
+        const rowIds = posted.type === 'NORMAL' && posted.mode !== 'TAX_DEPOSIT' ? posted.payees.filter((p) => p.tds > 0n).map((p) => p.id) : [];
+        const draft = await this.draftTaxDeposit(tx, actor, posted.fundId, {
+          ...opts.taxDeposit,
+          rowIds,
+          fiscalYearId: posted.fiscalYearId,
+          bankAccountId: posted.lines.find((l) => l.accountKind === 'BANK' && l.side === 'CR')?.accountId, // the account the payment left from
+          narration: `कर जम्मा (गो.भौ.नं. ${toDevanagariDigits(String(posted.number))} को कर कट्टी)`,
         });
-        await this.audit.record(tx, actor, 'APPROVE', 'Voucher', id, { status: v.status }, { status: after.status, number: after.number, budgetOverrideReason: override, ...(opts.allowNegative ? { allowNegative: true } : {}) });
-        return after;
+        const deposit = await this.post(tx, actor, draft.id, { allowNegative: opts.allowNegative });
+        return { ...posted, taxDeposit: { id: deposit.id, number: deposit.number } };
       },
       { timeout: 20000 },
     );
+  }
+
+  /** Posts one voucher inside the caller's transaction, which must hold the approval lock (see approve). */
+  private async post(tx: Tx, actor: Actor, id: string, opts: FinaliseOptions) {
+    const v = await this.loadForChange(tx, actor, id);
+    this.assertVersion(v, opts.version);
+    if (v.status !== 'SUBMITTED' && v.status !== 'DRAFT') throw Conflict('VOUCHER_NOT_DRAFT');
+    this.assertOwnerOrAdmin(actor, v);
+    const fy = await tx.fiscalYear.findUniqueOrThrow({ where: { id: v.fiscalYearId } });
+    await assertPeriodOpen(tx, fy, v.dateBs);
+
+    const override = await this.assertBudget(tx, v, actor, opts.budgetOverrideReason ?? v.budgetOverrideReason);
+    if (!opts.allowNegative) await this.assertBalances(tx, v);
+    if (v.mode === 'TAX_DEPOSIT') {
+      const rows = await tx.voucherPayee.aggregate({ where: { depositVoucherId: v.id }, _sum: { tds: true } });
+      if ((rows._sum.tds ?? 0n) !== v.totalAmount) throw fail('TAX_DEPOSIT_MISMATCH');
+    }
+
+    await tx.voucherCounter.upsert({ where: { fundId_fiscalYearId: { fundId: v.fundId, fiscalYearId: v.fiscalYearId } }, create: { fundId: v.fundId, fiscalYearId: v.fiscalYearId }, update: {} });
+    const [counter] = await tx.$queryRaw<{ nextNumber: number }[]>`
+      SELECT "nextNumber" FROM "VoucherCounter" WHERE "fundId" = ${v.fundId} AND "fiscalYearId" = ${v.fiscalYearId} FOR UPDATE`;
+    await tx.voucherCounter.update({ where: { fundId_fiscalYearId: { fundId: v.fundId, fiscalYearId: v.fiscalYearId } }, data: { nextNumber: counter.nextNumber + 1 } });
+
+    const after = await tx.voucher.update({
+      where: { id },
+      data: {
+        status: 'APPROVED', number: counter.nextNumber, approvedById: actor.userId, approvedAt: new Date(), budgetOverrideReason: override, rejectComment: null, version: { increment: 1 },
+        ...(v.status === 'DRAFT' ? { submittedById: actor.userId, submittedAt: new Date() } : {}),
+      },
+      include: voucherInclude,
+    });
+    await this.audit.record(tx, actor, 'APPROVE', 'Voucher', id, { status: v.status }, { status: after.status, number: after.number, budgetOverrideReason: override, ...(opts.allowNegative ? { allowNegative: true } : {}) });
+    return after;
   }
 
   async reject(actor: Actor, id: string, comment: string, version?: number) {
@@ -563,42 +594,50 @@ export class VouchersService {
 
   /** कर जम्मा: one click creates the deposit voucher (Dr TDS payable / Cr Bank) for the chosen TDS rows. */
   async createTaxDeposit(actor: Actor, fundId: string, input: { dateBs: string; rowIds: string[]; bankAccountId?: string; eftRef?: string; narration?: string }) {
-    return this.prisma.$transaction(async (tx) => {
-      await this.fundOf(tx, actor.orgId, fundId);
-      const fy = await findFiscalYear(tx, actor.orgId, input.dateBs);
-      await assertPeriodOpen(tx, fy, input.dateBs);
-      if (!input.rowIds.length) throw fail('TAX_DEPOSIT_EMPTY');
-      const rows = await tx.voucherPayee.findMany({
-        where: { id: { in: input.rowIds }, tds: { gt: 0 }, depositVoucherId: null, voucher: { orgId: actor.orgId, fundId, status: 'APPROVED' } },
-      });
-      if (rows.length !== new Set(input.rowIds).size) throw Conflict('TAX_DEPOSIT_ROWS_UNAVAILABLE');
-      const amount = rows.reduce((s, r) => s + r.tds, 0n);
-      const tdsAcc = await this.defaultAccount(tx, actor.orgId, 'TDS_PAYABLE', 'TDS_ACCOUNT_MISSING');
-      const bank = input.bankAccountId
-        ? await tx.ledgerAccount.findFirst({ where: { id: input.bankAccountId, orgId: actor.orgId, kind: 'BANK', active: true } })
-        : await this.defaultAccount(tx, actor.orgId, 'BANK', 'BANK_ACCOUNT_REQUIRED');
-      if (!bank) throw fail('BANK_ACCOUNT_REQUIRED');
-      const lines = buildTaxDepositLines(tdsAcc.id, bank.id, amount);
-      const v = await tx.voucher.create({
-        data: {
-          orgId: actor.orgId,
-          fiscalYearId: fy.id,
-          fundId,
-          mode: 'TAX_DEPOSIT',
-          dateBs: input.dateBs,
-          dateAd: adDate(input.dateBs),
-          eftRef: input.eftRef ?? '',
-          narration: input.narration?.trim() || `कर कट्टी रकम राजस्व खातामा जम्मा (${rows.length})`,
-          totalAmount: amount,
-          preparedById: actor.userId,
-          lines: { createMany: { data: lines.map((l, i) => ({ lineNo: i + 1, side: l.side, accountId: l.accountId!, accountKind: l.accountKind, amount: l.amount })) } },
-        },
-        include: voucherInclude,
-      });
-      await tx.voucherPayee.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { depositVoucherId: v.id } });
-      await this.audit.record(tx, actor, 'CREATE', 'Voucher', v.id, undefined, { ...v, depositRows: rows.map((r) => r.id) });
-      return v;
+    return this.prisma.$transaction((tx) => this.draftTaxDeposit(tx, actor, fundId, input));
+  }
+
+  private async draftTaxDeposit(tx: Tx, actor: Actor, fundId: string, input: { dateBs: string; rowIds: string[]; bankAccountId?: string; eftRef?: string; narration?: string; fiscalYearId?: string }) {
+    await this.fundOf(tx, actor.orgId, fundId);
+    const fy = await findFiscalYear(tx, actor.orgId, input.dateBs);
+    // Deposited together with the payment: same year's books (a later year's deposit is made from the TDS page).
+    if (input.fiscalYearId && fy.id !== input.fiscalYearId) throw fail('TAX_DEPOSIT_OTHER_YEAR');
+    await assertPeriodOpen(tx, fy, input.dateBs);
+    if (!input.rowIds.length) throw fail('TAX_DEPOSIT_EMPTY');
+    const rows = await tx.voucherPayee.findMany({
+      where: { id: { in: input.rowIds }, tds: { gt: 0 }, depositVoucherId: null, voucher: { orgId: actor.orgId, fundId, status: 'APPROVED' } },
+      include: { voucher: { select: { dateAd: true, dateBs: true, number: true } } },
     });
+    if (rows.length !== new Set(input.rowIds).size) throw Conflict('TAX_DEPOSIT_ROWS_UNAVAILABLE');
+    // Tax cannot be handed over before it was withheld.
+    const early = rows.find((r) => adDate(input.dateBs) < r.voucher.dateAd);
+    if (early) throw fail('TAX_DEPOSIT_BEFORE_PAYMENT', { date: early.voucher.dateBs, number: String(early.voucher.number) });
+    const amount = rows.reduce((s, r) => s + r.tds, 0n);
+    const tdsAcc = await this.defaultAccount(tx, actor.orgId, 'TDS_PAYABLE', 'TDS_ACCOUNT_MISSING');
+    const bank = input.bankAccountId
+      ? await tx.ledgerAccount.findFirst({ where: { id: input.bankAccountId, orgId: actor.orgId, kind: 'BANK', active: true } })
+      : await this.defaultAccount(tx, actor.orgId, 'BANK', 'BANK_ACCOUNT_REQUIRED');
+    if (!bank) throw fail('BANK_ACCOUNT_REQUIRED');
+    const lines = buildTaxDepositLines(tdsAcc.id, bank.id, amount);
+    const v = await tx.voucher.create({
+      data: {
+        orgId: actor.orgId,
+        fiscalYearId: fy.id,
+        fundId,
+        mode: 'TAX_DEPOSIT',
+        dateBs: input.dateBs,
+        dateAd: adDate(input.dateBs),
+        eftRef: input.eftRef ?? '',
+        narration: input.narration?.trim() || `कर कट्टी रकम राजस्व खातामा जम्मा (${rows.length})`,
+        totalAmount: amount,
+        preparedById: actor.userId,
+        lines: { createMany: { data: lines.map((l, i) => ({ lineNo: i + 1, side: l.side, accountId: l.accountId!, accountKind: l.accountKind, amount: l.amount })) } },
+      },
+      include: voucherInclude,
+    });
+    await tx.voucherPayee.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { depositVoucherId: v.id } });
+    await this.audit.record(tx, actor, 'CREATE', 'Voucher', v.id, undefined, { ...v, depositRows: rows.map((r) => r.id) });
+    return v;
   }
 
   // ───────────────────────────── queries ─────────────────────────────

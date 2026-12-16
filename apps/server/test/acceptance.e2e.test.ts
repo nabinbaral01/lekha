@@ -439,6 +439,42 @@ describe('आम्दानी (income)', () => {
   });
 });
 
+/** The office's own cash book, vouchers 4 कार्यालय संचालन (36,090) and 5 कर जम्मा (542). */
+test('कर जम्मा with the payment: two vouchers in a row, shown in the cash book as on paper', async () => {
+  const draft = async (dateBs = '2083.03.15') =>
+    (await as('lekha').post(`/funds/${fund}/vouchers`, { dateBs, narration: 'कार्यालय संचालन', mode: 'PAYMENT', confirmDuplicate: true, payment: { expenseAccountId: head['कार्यालय संचालन'], payees: [{ payeeId: payee.firm, gross: '36090', vatIncluded: false, taxCode: 'NON_VAT_FIRM' }] } })).body;
+  const before = await bankBalance();
+  const pendingBefore = (await as('lekha').get(`/funds/${fund}/tds/pending?fy=${fy}`)).body.length;
+  const v = await draft();
+
+  // Refused deposits leave the payment unposted too.
+  const early = await as('lekha').post(`/vouchers/${v.id}/approve`, { taxDeposit: { dateBs: '2083.03.14', eftRef: '' } });
+  expect(early.body.code).toBe('TAX_DEPOSIT_BEFORE_PAYMENT');
+  expect((await as('lekha').get(`/vouchers/${v.id}`)).body).toMatchObject({ status: 'DRAFT', number: null });
+  expect(await bankBalance()).toBe(before);
+
+  const a = await as('lekha').post(`/vouchers/${v.id}/approve`, { taxDeposit: { dateBs: '2083.03.15', eftRef: 'IRD-5' } });
+  expect(a.status).toBe(201);
+  expect(a.body.taxDeposit.number).toBe(a.body.number + 1);
+
+  const book = (await as('admin').get(`/reports/cash-book/${fund}?fy=${fy}`)).body.months.flatMap((m: { rows: unknown[] }) => m.rows) as Record<string, string | number>[];
+  const at = book.findIndex((r) => r.number === a.body.number);
+  expect(book[at]).toMatchObject({ bankCr: '35548.00', budgetExpense: '36090.00', miscDr: '0.00', miscCr: '542.00' });
+  expect(book[at + 1]).toMatchObject({ number: a.body.number + 1, bankCr: '542.00', budgetExpense: '0.00', miscDr: '542.00', miscCr: '0.00' });
+
+  const cents = (x: string) => BigInt(x.replace('.', ''));
+  expect(cents(before) - cents(await bankBalance())).toBe(3609000n); // net + tax = the whole bill
+  expect((await as('lekha').get(`/funds/${fund}/tds/pending?fy=${fy}`)).body).toHaveLength(pendingBefore); // nothing left to deposit
+  expect((await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body.balanced).toBe(true);
+  const again = await as('lekha').post(`/funds/${fund}/tax-deposit`, { dateBs: '2083.03.16', rowIds: [a.body.payees[0].id] });
+  expect(again.body.code).toBe('TAX_DEPOSIT_ROWS_UNAVAILABLE'); // never twice
+
+  // No TDS on the voucher: there is nothing to deposit.
+  const m = (await as('lekha').post(`/funds/${fund}/vouchers`, { dateBs: '2083.03.15', narration: 'x', mode: 'MANUAL', lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '1' }, { side: 'CR', accountId: head.BANK, amount: '1' }] })).body;
+  expect((await as('lekha').post(`/vouchers/${m.id}/approve`, { taxDeposit: { dateBs: '2083.03.15', eftRef: '' } })).body.code).toBe('TAX_DEPOSIT_EMPTY');
+  await as('lekha').post(`/vouchers/${m.id}/cancel`, { reason: 'cleanup' }).expect(201);
+});
+
 // Last on purpose: it leaves the shared bank account below zero.
 test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
   const amount = '999999999';

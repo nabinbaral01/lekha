@@ -22,6 +22,8 @@ export interface F203Payee {
   bankName: string;
   accountNo: string;
   net: Money;
+  tds?: Money;
+  depositVoucherId?: string | null;
   billNo?: string;
   eftRef: string;
 }

@@ -173,7 +173,7 @@ export function Confirm({
   }, [open]);
   return (
     <Modal open={open} onClose={onCancel} title={title}>
-      <p className="mb-4">{message}</p>
+      <div className="mb-4">{message}</div>
       {reasonLabel && (
         <Field label={reasonLabel} className="mb-4">
           <Textarea autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />

@@ -71,7 +71,7 @@ const voucherSchema = z.object({
     .optional(),
 });
 
-const versionSchema = z.object({ version: z.number().int().optional(), budgetOverrideReason: z.string().max(500).optional(), allowNegative: z.boolean().optional() });
+const versionSchema = z.object({ version: z.number().int().optional(), budgetOverrideReason: z.string().max(500).optional(), allowNegative: z.boolean().optional(), taxDeposit: z.object({ dateBs: zBsDate, eftRef: str(100) }).optional() });
 const fyQuery = z.object({ fy: z.string().uuid() });
 
 @Controller()

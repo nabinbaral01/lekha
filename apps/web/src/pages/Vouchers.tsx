@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { parseAmount } from '@pa/core';
 import { Ban, CheckCircle2, Pencil, Plus, Printer, Wallet } from 'lucide-react';
 import { api, ApiError, post, type Issue } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -9,6 +10,7 @@ import { useFmt } from '../lib/prefs';
 import { FundCrumb, useFund } from '../components/Layout';
 import { Form203, F203Data } from '../components/Form203';
 import { Button, Card, Confirm, cx, Empty, ErrorBox, Input, PageTitle, Select, Spinner, StatusBadge } from '../components/ui';
+import { TaxDepositSection, useTaxDeposit, type TaxDepositChoice } from '../components/TaxDeposit';
 import { PrintFooter } from './Reports';
 
 interface ListItem {
@@ -142,7 +144,9 @@ export function VoucherView() {
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   // Coming from "Save & finalise" when finalising failed: show why, and let the admin give an override reason.
-  const postError = (useLocation().state as { postError?: { status: number; code: string; params: Record<string, string>; issues: Issue[] } } | null)?.postError;
+  const state = useLocation().state as { taxDeposit?: TaxDepositChoice; postError?: { status: number; code: string; params: Record<string, string>; issues: Issue[] } } | null;
+  const postError = state?.postError;
+  const deposit = useTaxDeposit(state?.taxDeposit);
   const [err, setErr] = useState<unknown>(postError ? new ApiError(postError.status, postError.code, postError.params, postError.issues) : null);
   const [needOverride, setNeedOverride] = useState(false);
   // The bank/cash would go below zero: shown once as a warning, then the user may finalise anyway.
@@ -152,6 +156,9 @@ export function VoucherView() {
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const v = q.data;
   const mine = v.preparedById === user?.id || can.admin;
+  const withheld = v.payees.filter((p) => parseAmount(p.tds ?? '0') > 0n);
+  const tds = withheld.reduce((s, p) => s + parseAmount(p.tds ?? '0'), 0n);
+  const canDeposit = tds > 0n && v.type === 'NORMAL' && v.mode !== 'TAX_DEPOSIT';
 
   const run = async (reason: string) => {
     setBusy(true);
@@ -161,7 +168,7 @@ export function VoucherView() {
         action === 'reject' ? { comment: reason, version: v.version } :
         action === 'cancel' ? { reason, version: v.version } :
         action === 'paid' ? { ref: reason } :
-        { version: v.version, ...(reason ? { budgetOverrideReason: reason } : {}), ...(negative ? { allowNegative: true } : {}) };
+        { version: v.version, ...(reason ? { budgetOverrideReason: reason } : {}), ...(negative ? { allowNegative: true } : {}), ...(canDeposit ? deposit.body(tds, v.dateBs) : {}) };
       await post(`/vouchers/${v.id}/${action}`, body);
       setAction(null);
       setNeedOverride(false);
@@ -240,12 +247,35 @@ export function VoucherView() {
           </Card>
         )}
       </div>
+      {v.status === 'APPROVED' && canDeposit && (
+        <div className="no-print mx-auto mb-3 flex max-w-[1100px] flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          {[...new Set(withheld.map((p) => p.depositVoucherId).filter(Boolean))].map((d) => (
+            <Link key={d} className="text-primary hover:underline" to={`${base}/vouchers/${d}`}>
+              {t('taxDeposit.done')} →
+            </Link>
+          ))}
+          {withheld.some((p) => !p.depositVoucherId) && (
+            <Link className="text-warn hover:underline" to={`${base}/tds`}>
+              {t('taxDeposit.pending')} →
+            </Link>
+          )}
+        </div>
+      )}
       <Form203 v={v} />
       <PrintFooter />
       <Confirm
         open={!!action}
         title={action ? (action === 'paid' ? t('common.markPaid') : action === 'approve' ? t('common.finalise') : t(`common.${action}`)) : ''}
-        message={action ? msg[action] : ''}
+        message={
+          action === 'approve' && canDeposit ? (
+            <>
+              {msg.approve}
+              <div className="mt-4 rounded-lg border border-border p-3">
+                <TaxDepositSection value={deposit.value} onChange={deposit.change} tds={tds} paymentDate={v.dateBs} />
+              </div>
+            </>
+          ) : action ? msg[action] : ''
+        }
         reasonLabel={reasonLabel}
         reasonRequired={action === 'reject' || action === 'cancel' || needOverride}
         tone={action === 'cancel' ? 'danger' : action === 'approve' ? 'success' : 'primary'}

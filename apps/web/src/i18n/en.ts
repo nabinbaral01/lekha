@@ -70,6 +70,7 @@ const en: typeof ne = {
     kind: { EXPENSE: 'Expense head', BANK: 'Bank', CASH: 'Cash', TDS_PAYABLE: 'TDS payable', ADVANCE: 'Advance', DEPOSIT: 'Deposit', REVENUE: 'Income', OTHER: 'Other' },
   },
   statement: { title: 'Budget Statement', expDesc: 'Expense description', allocated: 'Appropriated Rs.', spent: 'Total spent Rs.', saving: 'Saving Rs.', district: 'District', titleFor: '{{nature}} budget statement' },
+  taxDeposit: { title: 'Tax deposit', now: 'Deposit the withheld tax now (makes a separate voucher)', date: 'Tax deposit date', none: 'No tax is withheld on this voucher, so there is nothing to deposit.', help: 'When you finalise, a tax-deposit voucher is posted too, with the next voucher number and its own line in the bank-cash book. Tick this only if the tax has really been deposited.', later: 'If not ticked, this tax stays listed as not yet deposited on the Tax (TDS) page.', done: 'View tax-deposit voucher', pending: 'Tax not yet deposited' },
   tds: { pendingTitle: 'TDS withheld, not yet deposited', deposit: 'Create tax-deposit voucher', selected: 'Selected', voucher: 'Voucher', gross: 'Gross', depositing: 'Deposit in process', eftRef: 'Revenue deposit ref.' },
   admin: {
     inactive: 'Inactive',
@@ -128,6 +129,7 @@ const en: typeof ne = {
     IMPORT_EMPTY: 'No rows found in the Excel file (row 1 is the header).', IMPORT_BAD_FILE: 'This file could not be read — choose an .xlsx (Excel) file.',
     IMPORT_ROW_INCOMPLETE: 'Code or name is missing.', IMPORT_DUPLICATE_ROW: 'This code/activity no. appears twice in the file.', IMPORT_BELOW_SPENT: 'Budget cannot be set below what is already spent.',
     HEAD_SOURCE_MISMATCH: '"{{account}}" belongs to the other source (internal/grant) and cannot be used in this fund.',
+    TAX_DEPOSIT_BEFORE_PAYMENT: 'The tax deposit date cannot be before the tax was withheld ({{date}}).', TAX_DEPOSIT_OTHER_YEAR: 'The tax deposit date must be in the same fiscal year as the voucher.',
     HEAD_NATURE_MISMATCH: '"{{account}}" does not match this fund (capital heads only in capital funds, recurrent heads only in recurrent funds).',
     PAYMENT_EXPENSE_HEAD_REQUIRED: 'Choose an expense head.',
     PAYMENT_PAYEE_REQUIRED: 'Add at least one payee.',

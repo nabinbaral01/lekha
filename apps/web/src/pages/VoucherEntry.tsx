@@ -12,6 +12,7 @@ import { FundCrumb, useFund } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { Form203, F203Data } from '../components/Form203';
 import { PayeeForm } from '../components/PayeeForm';
+import { TaxDepositSection, useTaxDeposit } from '../components/TaxDeposit';
 import { Badge, Button, Card, Combobox, cx, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner, Textarea } from '../components/ui';
 
 interface PayRow {
@@ -74,10 +75,11 @@ export default function VoucherEntry() {
   const [pay, setPay] = useState({ expenseAccountId: null as string | null, paymentMethod: 'EFT', activityNo: '', componentNo: '', src1Agency: '', src1Method: '', src2Agency: '', src2Method: '' });
   const [rows, setRows] = useState<PayRow[]>([emptyPay()]);
   const [lines, setLines] = useState<ManualLine[]>([emptyLine('DR'), emptyLine('CR')]);
+  const deposit = useTaxDeposit();
   const [version, setVersion] = useState<number | undefined>();
   const [err, setErr] = useState<unknown>(null);
   // An error message is about what was sent: once the user edits the form again, it no longer applies.
-  useEffect(() => setErr(null), [h, pay, rows, lines, mode]);
+  useEffect(() => setErr(null), [h, pay, rows, lines, mode, deposit.value]);
   const [warn, setWarn] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<F203Data | null>(null);
@@ -208,11 +210,11 @@ export default function VoucherEntry() {
         // Finalise straight away (no approval step). If that fails (e.g. over budget), the voucher is already
         // saved as a draft: open it, with the reason, instead of letting a second click save it twice.
         try {
-          await post(`/vouchers/${v.id}/approve`, { version: v.version });
+          await post(`/vouchers/${v.id}/approve`, { version: v.version, ...(mode === 'PAYMENT' && h.type === 'NORMAL' ? deposit.body(totals.tds, h.dateBs) : {}) });
         } catch (x) {
           qc.invalidateQueries();
           const e = x instanceof ApiError ? x : new ApiError(0, 'ERROR');
-          nav(`${base}/vouchers/${v.id}`, { state: { postError: { status: e.status, code: e.code, params: e.params, issues: e.issues } } });
+          nav(`${base}/vouchers/${v.id}`, { state: { taxDeposit: deposit.value, postError: { status: e.status, code: e.code, params: e.params, issues: e.issues } } });
           return;
         }
       }
@@ -462,6 +464,12 @@ export default function VoucherEntry() {
             <Button type="button" variant="secondary" onClick={() => setRows([...rows, emptyPay()])}>
               <Plus className="h-4 w-4" /> {t('entry.addPayee')}
             </Button>
+
+            {h.type === 'NORMAL' && (
+              <Card className="p-4">
+                <TaxDepositSection value={deposit.value} onChange={deposit.change} tds={totals.tds} paymentDate={h.dateBs} />
+              </Card>
+            )}
 
             <Card className="grid grid-cols-3 gap-3 p-4 text-center">
               <div>
