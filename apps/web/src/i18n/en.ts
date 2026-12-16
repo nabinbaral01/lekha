@@ -55,7 +55,7 @@ const en: typeof ne = {
     duplicateTitle: 'Possible duplicate bill', duplicateConfirm: "I checked — it's not a duplicate. Save", saved: 'Voucher saved', budgetLeft: 'Budget left', showAllHeads: 'Show all heads',
     taxable: 'Taxable amount', vat: 'VAT', difference: 'Difference', balanced: 'Debit equals credit', account: 'Account',
   },
-  payeeForm: { type: 'Type', FIRM: 'Firm / company', INDIVIDUAL: 'Individual', STAFF: 'Staff', GOVERNMENT: 'Government body', OTHER: 'Other', vatRegistered: 'VAT registered', bankName: 'Bank', branch: 'Branch', phone: 'Phone', address: 'Address' },
+  payeeForm: { type: 'Type', FIRM: 'Firm / company', INDIVIDUAL: 'Individual', STAFF: 'Staff', GOVERNMENT: 'Government body', OTHER: 'Other', vatRegistered: 'VAT registered', bankName: 'Bank', branch: 'Branch', addNew: 'Add new "{{name}}"', phone: 'Phone', address: 'Address' },
   list: { searchHint: 'Voucher no., narration or payee', newVoucher: 'New voucher' },
   cashBook: {
     title: 'Bank-Cash Book', opening: 'Opening balance', desc: 'Description', cash: 'Cash balance', bank: 'Bank', debit: 'Debit', credit: 'Credit', cheque: 'Cheque no.', balance: 'Balance',

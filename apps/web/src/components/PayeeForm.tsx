@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isValidPan, toLatinDigits } from '@pa/core';
 import { patch, post } from '../lib/api';
 import type { Payee } from '../lib/types';
+import { BankFields } from './BankFields';
 import { Button, ErrorBox, Field, Input, Select } from './ui';
 
 const blank = { name: '', pan: '', vatRegistered: false, payeeType: 'FIRM', bankName: '', bankBranch: '', accountNo: '', phone: '', address: '' };
@@ -26,6 +27,7 @@ export function PayeeForm({ initial, onSaved }: { initial?: Payee; onSaved: (p: 
       const body = { name: f.name, pan: toLatinDigits(f.pan), vatRegistered: f.vatRegistered, payeeType: f.payeeType, bankName: f.bankName, bankBranch: f.bankBranch, accountNo: toLatinDigits(f.accountNo), phone: f.phone, address: f.address };
       const p = initial ? await patch<Payee>(`/payees/${initial.id}`, body) : await post<Payee>('/payees', body);
       qc.invalidateQueries({ queryKey: ['payees'] });
+      qc.invalidateQueries({ queryKey: ['banks'] });
       onSaved(p);
     } catch (x) {
       setErr(x);
@@ -54,12 +56,7 @@ export function PayeeForm({ initial, onSaved }: { initial?: Payee; onSaved: (p: 
         <input type="checkbox" className="h-4 w-4" checked={f.vatRegistered} onChange={(e) => setF({ ...f, vatRegistered: e.target.checked })} />
         {t('payeeForm.vatRegistered')}
       </label>
-      <Field label={t('payeeForm.bankName')}>
-        <Input value={f.bankName} onChange={set('bankName')} />
-      </Field>
-      <Field label={t('payeeForm.branch')}>
-        <Input value={f.bankBranch} onChange={set('bankBranch')} />
-      </Field>
+      <BankFields bankName={f.bankName} bankBranch={f.bankBranch} onChange={(b) => setF({ ...f, ...b })} />
       <Field label={t('voucher.account')}>
         <Input value={f.accountNo} onChange={set('accountNo')} />
       </Field>

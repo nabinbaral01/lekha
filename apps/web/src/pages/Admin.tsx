@@ -10,6 +10,7 @@ import { useFmt } from '../lib/prefs';
 import type { Account, BudgetHead, Org, Payee, Role, TaxRule } from '../lib/types';
 import { Breadcrumb } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
+import { BankFields } from '../components/BankFields';
 import { PayeeForm } from '../components/PayeeForm';
 import { Badge, Button, Card, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner } from '../components/ui';
 
@@ -956,12 +957,14 @@ function AccountsTab() {
                 <Input value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
               </Field>
             ))}
-            {edit.kind === 'BANK' &&
-              (['bankName', 'bankBranch', 'accountNo'] as const).map((k) => (
-                <Field key={k} label={{ bankName: t('payeeForm.bankName'), bankBranch: t('payeeForm.branch'), accountNo: t('voucher.account') }[k]}>
-                  <Input value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
+            {edit.kind === 'BANK' && (
+              <>
+                <BankFields bankName={edit.bankName ?? ''} bankBranch={edit.bankBranch ?? ''} onChange={(b) => setEdit({ ...edit, ...b })} />
+                <Field label={t('voucher.account')}>
+                  <Input value={edit.accountNo ?? ''} onChange={(e) => setEdit({ ...edit, accountNo: e.target.value })} />
                 </Field>
-              ))}
+              </>
+            )}
             <label className="flex items-center gap-2 sm:col-span-2">
               <input type="checkbox" className="h-4 w-4" checked={edit.active ?? true} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> {t('admin.active')}
             </label>

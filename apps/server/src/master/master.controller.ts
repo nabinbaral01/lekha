@@ -248,6 +248,14 @@ export class MasterController {
     });
   }
 
+  /** Every bank + branch saved so far on a payee or bank account: the choices in the bank/branch lists. */
+  @Get('banks')
+  async banks(@CurrentActor() a: Actor) {
+    const q = { where: { orgId: a.orgId, bankName: { not: '' } }, distinct: ['bankName' as const, 'bankBranch' as const], select: { bankName: true, bankBranch: true } };
+    const all = [...(await this.prisma.payee.findMany(q)), ...(await this.prisma.ledgerAccount.findMany(q))];
+    return all.sort((x, y) => x.bankName.localeCompare(y.bankName) || x.bankBranch.localeCompare(y.bankBranch));
+  }
+
   private payeeSchema = z.object({
     name: str().min(1),
     pan: str(9).refine((s) => s === '' || isValidPan(s), 'E_PAN_INVALID').default(''),

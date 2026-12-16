@@ -53,7 +53,7 @@ const ne = {
     duplicateTitle: 'दोहोरो बिल हुनसक्छ', duplicateConfirm: 'मैले जाँचें, यो दोहोरो होइन — सुरक्षित गर्नुहोस्', saved: 'भौचर सुरक्षित भयो', budgetLeft: 'बाँकी बजेट', showAllHeads: 'सबै शीर्षक देखाउनुहोस्',
     taxable: 'कर लाग्ने रकम', vat: 'मू.अ.कर', difference: 'फरक', balanced: 'डेबिट र क्रेडिट बराबर छ', account: 'खाता',
   },
-  payeeForm: { type: 'प्रकार', FIRM: 'फर्म/कम्पनी', INDIVIDUAL: 'व्यक्ति', STAFF: 'कर्मचारी', GOVERNMENT: 'सरकारी निकाय', OTHER: 'अन्य', vatRegistered: 'मू.अ.कर दर्ता भएको', bankName: 'बैंक', branch: 'शाखा', phone: 'फोन', address: 'ठेगाना' },
+  payeeForm: { type: 'प्रकार', FIRM: 'फर्म/कम्पनी', INDIVIDUAL: 'व्यक्ति', STAFF: 'कर्मचारी', GOVERNMENT: 'सरकारी निकाय', OTHER: 'अन्य', vatRegistered: 'मू.अ.कर दर्ता भएको', bankName: 'बैंक', branch: 'शाखा', addNew: '"{{name}}" नयाँ थप्नुहोस्', phone: 'फोन', address: 'ठेगाना' },
   list: { searchHint: 'भौचर नं., व्यहोरा वा भुक्तानी पाउने', newVoucher: 'नयाँ भौचर' },
   cashBook: {
     title: 'बैंक नगदी किताब', opening: 'मौज्दात जिम्मेवारी', desc: 'विवरण', cash: 'नगद मौज्दात', bank: 'बैंक', debit: 'डेबिट', credit: 'क्रेडिट', cheque: 'चेक नं.', balance: 'बाँकी',

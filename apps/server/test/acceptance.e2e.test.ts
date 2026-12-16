@@ -333,6 +333,14 @@ describe('Roles & audit trail (section 3)', () => {
     await as('admin').post(`/vouchers/${c.body.id}/cancel`, { reason: 'cleanup' }).expect(201);
   });
 
+  test('a bank and branch typed on a payee are offered from then on, once each', async () => {
+    const bank = { bankName: 'परीक्षण सहकारी', bankBranch: 'फुङलिङ' };
+    await as('lekha').post('/payees', { name: 'बैंक परीक्षण १', ...bank }).expect(201);
+    await as('lekha').post('/payees', { name: 'बैंक परीक्षण २', ...bank }).expect(201);
+    const list = (await as('lekha').get('/banks')).body as { bankName: string; bankBranch: string }[];
+    expect(list.filter((b) => b.bankName === bank.bankName)).toEqual([bank]);
+  });
+
   test('approved vouchers cannot be edited or cancelled', async () => {
     const list = (await as('admin').get(`/funds/${fund}/vouchers?fy=${fy}&status=APPROVED`)).body.items;
     const id = list[0].id;
