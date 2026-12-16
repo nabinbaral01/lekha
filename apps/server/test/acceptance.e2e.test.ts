@@ -237,7 +237,7 @@ describe('No-mistake rules (section 8)', () => {
     await as('admin').post(`/vouchers/${c.body.id}/cancel`, { reason: 'test cleanup' }).expect(201);
   });
 
-  test('paying more than the bank balance is blocked', async () => {
+  test('paying more than the bank balance is refused until the user confirms it', async () => {
     await as('admin').post('/budget-entries', { fiscalYearId: fy, fundId: grantRecurrent, type: 'APPROPRIATION', accountId: head['कार्यालय संचालन'], amount: '99999999999', note: 'test' }).expect(201);
     // grant fund shares the same bank account; the shared balance is ~4.8 crore
     const c = await as('admin').post(`/funds/${grantRecurrent}/vouchers`, base({ lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '60000000' }, { side: 'CR', accountId: head.BANK, amount: '60000000' }] }));
@@ -284,7 +284,11 @@ describe('No-mistake rules (section 8)', () => {
 
   test('VAT can only be ticked for VAT-registered payees; TDS override needs a reason; exempt needs a reason', async () => {
     const mk = (p: object) => as('lekha').post(`/funds/${fund}/vouchers`, { dateBs: '2082.04.20', narration: 'x', mode: 'PAYMENT', payment: { expenseAccountId: head['कार्यालय संचालन'], payees: [{ payeeId: payee.firm, gross: '1000', vatIncluded: false, taxCode: 'NON_VAT_FIRM', ...p }] } });
-    expect((await mk({ vatIncluded: true })).body.issues.map((i: { code: string }) => i.code)).toContain('PAYEE_NOT_VAT_REGISTERED');
+    // "Includes VAT" is the user's choice for any payee: TDS is then worked out on the amount before VAT.
+    const vat = await mk({ gross: '1130', vatIncluded: true });
+    expect(vat.status).toBe(201);
+    expect(vat.body.payees[0].tds).toBe('15.00');
+    await as('lekha').post(`/vouchers/${vat.body.id}/cancel`, { reason: 'cleanup' }).expect(201);
     expect((await mk({ tdsOverride: '10' })).body.issues.map((i: { code: string }) => i.code)).toContain('TDS_OVERRIDE_REASON');
     expect((await mk({ taxCode: 'EXEMPT' })).body.issues.map((i: { code: string }) => i.code)).toContain('TDS_EXEMPT_REASON');
     const ok = await mk({ tdsOverride: '10', tdsOverrideReason: 'कर कार्यालयको पत्र अनुसार' });
@@ -433,4 +437,17 @@ describe('आम्दानी (income)', () => {
     expect(ok.status).toBe(201);
     expect(ok.body.source).toBe('INTERNAL');
   });
+});
+
+// Last on purpose: it leaves the shared bank account below zero.
+test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
+  const amount = '999999999';
+  await as('admin').post('/budget-entries', { fiscalYearId: fy, fundId: fund, type: 'ADDITIONAL', accountId: head['कार्यालय संचालन'], amount, note: 'test' }).expect(201);
+  const c = await as('lekha').post(`/funds/${fund}/vouchers`, { dateBs: '2083.03.30', narration: 'x', mode: 'MANUAL', lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount }, { side: 'CR', accountId: head.BANK, amount }] });
+  expect((await as('lekha').post(`/vouchers/${c.body.id}/approve`)).body.code).toBe('INSUFFICIENT_BALANCE');
+  const a = await as('lekha').post(`/vouchers/${c.body.id}/approve`, { allowNegative: true });
+  expect(a.status).toBe(201);
+  expect(a.body.status).toBe('APPROVED');
+  const log = await prisma.auditLog.findFirst({ where: { entityId: c.body.id, action: 'APPROVE' } });
+  expect(log?.after).toMatchObject({ allowNegative: true });
 });

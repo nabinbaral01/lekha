@@ -161,7 +161,6 @@ export class VouchersService {
         if (!payee) throw fail('PAYEE_NOT_FOUND');
         if (payee.pan && !isValidPan(payee.pan)) issues.push({ code: 'PAN_INVALID', line: row, params: { name: payee.name } });
         if (p.paymentMethod === 'EFT' && !payee.accountNo) issues.push({ code: 'PAYEE_BANK_REQUIRED', line: row, params: { name: payee.name } });
-        if (pi.vatIncluded && !payee.vatRegistered) issues.push({ code: 'PAYEE_NOT_VAT_REGISTERED', line: row, params: { name: payee.name } });
         if (pi.gross <= 0n) issues.push({ code: 'LINE_AMOUNT_POSITIVE', line: row });
         if (pi.billDateBs) parseBs(pi.billDateBs);
         const rule = await this.taxRuleOn(tx, orgId, pi.taxCode, dateAd);
@@ -318,7 +317,8 @@ export class VouchersService {
     );
   }
 
-  /** A bank/cash account may never go below zero (balance is across all funds: the bank account is shared). */
+  /** A bank/cash account going below zero is refused unless the user has confirmed it (allowNegative), e.g. when
+   * the opening balance or income is not entered yet (balance is across all funds: the bank account is shared). */
   private async assertBalances(tx: Tx, v: { fiscalYearId: string; lines: { accountId: string; accountKind: AccountKind; side: Side; amount: bigint }[] }) {
     const net = new Map<string, bigint>();
     for (const l of v.lines) if (l.accountKind === 'BANK' || l.accountKind === 'CASH') net.set(l.accountId, (net.get(l.accountId) ?? 0n) + (l.side === 'DR' ? l.amount : -l.amount));
@@ -423,7 +423,7 @@ export class VouchersService {
   }
 
   /** The approval step was removed: "submit" now finalises the voucher straight away (see approve). */
-  async submit(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string }) {
+  async submit(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string; allowNegative?: boolean }) {
     return this.approve(actor, id, opts);
   }
 
@@ -434,7 +434,7 @@ export class VouchersService {
    * All checks still apply: open period, budget (only the admin may exceed it, with a reason),
    * bank/cash balance and tax-deposit totals.
    */
-  async approve(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string }) {
+  async approve(actor: Actor, id: string, opts: { version?: number; budgetOverrideReason?: string; allowNegative?: boolean }) {
     return this.prisma.$transaction(
       async (tx) => {
         // Serialise approvals per organisation: balance checks and numbering must see a stable ledger.
@@ -447,7 +447,7 @@ export class VouchersService {
         await assertPeriodOpen(tx, fy, v.dateBs);
 
         const override = await this.assertBudget(tx, v, actor, opts.budgetOverrideReason ?? v.budgetOverrideReason);
-        await this.assertBalances(tx, v);
+        if (!opts.allowNegative) await this.assertBalances(tx, v);
         if (v.mode === 'TAX_DEPOSIT') {
           const rows = await tx.voucherPayee.aggregate({ where: { depositVoucherId: v.id }, _sum: { tds: true } });
           if ((rows._sum.tds ?? 0n) !== v.totalAmount) throw fail('TAX_DEPOSIT_MISMATCH');
@@ -466,7 +466,7 @@ export class VouchersService {
           },
           include: voucherInclude,
         });
-        await this.audit.record(tx, actor, 'APPROVE', 'Voucher', id, { status: v.status }, { status: after.status, number: after.number, budgetOverrideReason: override });
+        await this.audit.record(tx, actor, 'APPROVE', 'Voucher', id, { status: v.status }, { status: after.status, number: after.number, budgetOverrideReason: override, ...(opts.allowNegative ? { allowNegative: true } : {}) });
         return after;
       },
       { timeout: 20000 },

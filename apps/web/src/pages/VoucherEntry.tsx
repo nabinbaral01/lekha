@@ -124,6 +124,11 @@ export default function VoucherEntry() {
     const tds = o ?? c.tds;
     return { ...c, tds, net: g - tds };
   };
+  /** Ticking "includes VAT" also moves a firm's bill between the VAT and non-VAT tax types, so the two never disagree. */
+  const setVat = (i: number, vatIncluded: boolean) => {
+    const [from, to] = vatIncluded ? ['NON_VAT_FIRM', 'VAT_SUPPLIER'] : ['VAT_SUPPLIER', 'NON_VAT_FIRM'];
+    setRow(i, { vatIncluded, ...(rows[i].taxCode === from && rule(to)?.active ? { taxCode: to } : {}) });
+  };
   const totals = useMemo(() => {
     let gross = 0n;
     let tds = 0n;
@@ -406,10 +411,11 @@ export default function VoucherEntry() {
                       </Select>
                     </Field>
                     <div className="flex flex-col justify-end gap-2">
-                      <label className={cx('flex items-center gap-2', !p?.vatRegistered && 'opacity-50')}>
-                        <input type="checkbox" className="h-4 w-4" disabled={!p?.vatRegistered} checked={r.vatIncluded} onChange={(e) => setRow(i, { vatIncluded: e.target.checked })} />
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" className="h-4 w-4" checked={r.vatIncluded} onChange={(e) => setVat(i, e.target.checked)} />
                         {t('entry.vatIncluded')}
                       </label>
+                      {r.vatIncluded && p && !p.vatRegistered && <p className="text-xs text-warn">{t('entry.vatNotRegistered')}</p>}
                       <label className="flex items-center gap-2">
                         <input type="checkbox" className="h-4 w-4" checked={r.override} onChange={(e) => setRow(i, { override: e.target.checked, tdsOverride: c ? formatNepali(c.tds).replace(/,/g, '') : '' })} />
                         {t('entry.overrideTds')}

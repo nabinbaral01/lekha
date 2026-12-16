@@ -111,8 +111,13 @@ export function Empty({ children }: { children?: ReactNode }) {
 export function ErrorBox({ error, tone = 'danger' }: { error: unknown; tone?: 'danger' | 'warn' }) {
   const { t } = useTranslation();
   if (!error) return null;
-  const e = error instanceof ApiError ? error : new ApiError(0, 'ERROR');
-  const issues = e.issues.filter((i) => i.code !== e.code || i.params);
+  let e = error instanceof ApiError ? error : new ApiError(0, 'ERROR');
+  let issues = e.issues.filter((i) => i.code !== e.code || i.params);
+  // The details (account, amounts) may come only with the issues, e.g. BUDGET_EXCEEDED: then the first one is the headline.
+  if (!Object.keys(e.params).length && issues[0]?.code === e.code) {
+    e = new ApiError(e.status, e.code, issues[0].params);
+    issues = issues.slice(1);
+  }
   const tr = (code: string, params: Record<string, unknown> = {}) => t(`errors.${code}`, { ...params, defaultValue: t('errors.ERROR') }) as string;
   return (
     <div role="alert" className={cx('rounded-md border p-3 text-sm', tone === 'danger' ? 'border-danger/40 bg-danger-soft text-danger' : 'border-warn/40 bg-warn-soft text-warn')}>
@@ -156,10 +161,10 @@ export function Modal({ open, onClose, title, children, wide }: { open: boolean;
 
 /** Mandatory confirmation before approve / cancel / reject / deposit. Optionally collects a reason. */
 export function Confirm({
-  open, title, message, onCancel, onConfirm, busy, error, reasonLabel, reasonRequired, tone = 'primary',
+  open, title, message, onCancel, onConfirm, busy, error, reasonLabel, reasonRequired, tone = 'primary', confirmLabel,
 }: {
   open: boolean; title: ReactNode; message: ReactNode; onCancel: () => void; onConfirm: (reason: string) => void; busy?: boolean; error?: unknown;
-  reasonLabel?: string; reasonRequired?: boolean; tone?: Variant;
+  reasonLabel?: string; reasonRequired?: boolean; tone?: Variant; confirmLabel?: string;
 }) {
   const { t } = useTranslation();
   const [reason, setReason] = useState('');
@@ -184,7 +189,7 @@ export function Confirm({
           {t('common.close')}
         </Button>
         <Button variant={tone} busy={busy} disabled={reasonRequired && reason.trim().length < 1} onClick={() => onConfirm(reason.trim())}>
-          <Check className="h-4 w-4" /> {t('common.yesConfirm')}
+          <Check className="h-4 w-4" /> {confirmLabel ?? t('common.yesConfirm')}
         </Button>
       </div>
     </Modal>

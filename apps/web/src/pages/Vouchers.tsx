@@ -145,6 +145,8 @@ export function VoucherView() {
   const postError = (useLocation().state as { postError?: { status: number; code: string; params: Record<string, string>; issues: Issue[] } } | null)?.postError;
   const [err, setErr] = useState<unknown>(postError ? new ApiError(postError.status, postError.code, postError.params, postError.issues) : null);
   const [needOverride, setNeedOverride] = useState(false);
+  // The bank/cash would go below zero: shown once as a warning, then the user may finalise anyway.
+  const [negative, setNegative] = useState(false);
 
   if (q.isLoading) return <Spinner />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
@@ -159,7 +161,7 @@ export function VoucherView() {
         action === 'reject' ? { comment: reason, version: v.version } :
         action === 'cancel' ? { reason, version: v.version } :
         action === 'paid' ? { ref: reason } :
-        { version: v.version, ...(reason ? { budgetOverrideReason: reason } : {}) };
+        { version: v.version, ...(reason ? { budgetOverrideReason: reason } : {}), ...(negative ? { allowNegative: true } : {}) };
       await post(`/vouchers/${v.id}/${action}`, body);
       setAction(null);
       setNeedOverride(false);
@@ -167,6 +169,7 @@ export function VoucherView() {
     } catch (x) {
       // An overspend can only be pushed through by the Super Admin with a written reason.
       if (x instanceof ApiError && x.code === 'BUDGET_EXCEEDED' && can.admin && (action === 'approve' || action === 'submit')) setNeedOverride(true);
+      if (x instanceof ApiError && x.code === 'INSUFFICIENT_BALANCE') setNegative(true);
       setErr(x);
     } finally {
       setBusy(false);
@@ -241,14 +244,15 @@ export function VoucherView() {
       <PrintFooter />
       <Confirm
         open={!!action}
-        title={action ? (action === 'paid' ? t('common.markPaid') : t(`common.${action}`)) : ''}
+        title={action ? (action === 'paid' ? t('common.markPaid') : action === 'approve' ? t('common.finalise') : t(`common.${action}`)) : ''}
         message={action ? msg[action] : ''}
         reasonLabel={reasonLabel}
         reasonRequired={action === 'reject' || action === 'cancel' || needOverride}
         tone={action === 'cancel' ? 'danger' : action === 'approve' ? 'success' : 'primary'}
         busy={busy}
         error={err}
-        onCancel={() => (setAction(null), setNeedOverride(false))}
+        confirmLabel={negative && action === 'approve' ? t('common.finaliseAnyway') : undefined}
+        onCancel={() => (setAction(null), setNeedOverride(false), setNegative(false))}
         onConfirm={run}
       />
     </div>
