@@ -104,12 +104,10 @@ export function Form203({ v }: { v: F203Data }) {
           <Opt on={isLocal}>स्थानीय तह</Opt>
         </div>
         <div className="space-y-1 text-center">
-          <div className="font-semibold">
-            <Opt on={isFederal}>संघ</Opt>/ <Opt on={isProvince}>प्रदेश</Opt> / <Opt on={isLocal}>स्थानीय तह</Opt>
-          </div>
-          <div>
-            <Blank min="min-w-[8rem]">{org?.ministryNe || org?.nameNe}</Blank> मन्त्रालय/विभाग/कार्यालय
-          </div>
+          {/* The office's own names (Settings → Organisation) instead of the form's "संघ/प्रदेश/स्थानीय तह" choices. */}
+          <div className="font-semibold">{org?.govLevelNe}</div>
+          {org?.ministryNe && <div className="font-semibold">{org.ministryNe}</div>}
+          <div className="text-base font-bold">{org?.nameNe}</div>
           <div>
             कार्यालय कोड :<Blank>{org?.officeCode ? digits(org.officeCode) : ''}</Blank>
           </div>
