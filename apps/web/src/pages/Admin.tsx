@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { Download, Lock, LockOpen, Pencil, Plus, ShieldAlert, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { BUDGET_COLUMNS, BudgetRow, downloadXlsx, readBudgetXlsx } from '../lib/excel';
 import { BS_MONTHS_EN, BS_MONTHS_NE, fiscalMonths, toLatinDigits } from '@pa/core';
@@ -43,7 +44,9 @@ const TABS = ['org', 'subheads', 'budget', 'opening', 'numbering', 'periods', 'u
 
 export default function Admin() {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<(typeof TABS)[number]>('budget');
+  // A link may ask for a tab, e.g. the voucher's empty logo box opens 'org'.
+  const asked = (useLocation().state as { tab?: (typeof TABS)[number] } | null)?.tab;
+  const [tab, setTab] = useState<(typeof TABS)[number]>(asked ?? 'budget');
   return (
     <div>
       <Breadcrumb items={[{ label: t('nav.admin') }]} />

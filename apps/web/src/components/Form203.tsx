@@ -1,4 +1,5 @@
 import { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { formatNepali, parseAmount, toDevanagariDigits, todayBs } from '@pa/core';
 import { useSession } from '../lib/session';
 import type { Money } from '../lib/types';
@@ -65,17 +66,14 @@ const Opt = ({ on, children }: { on: boolean; children: ReactNode }) => (on ? <b
 
 /** म.ले.प. फाराम नं. २०३ गोश्वारा भौचर (विनियोजन) — a word-for-word copy of the printed government form. */
 export function Form203({ v }: { v: F203Data }) {
-  const { meta } = useSession();
+  const { meta, can } = useSession();
   // Every number on the voucher is in Nepali digits (०-९), whatever the screen's 123/१२३ setting —
   // amounts, dates, codes, account nos. and also digits typed inside text (project name, narration).
   const digits = (s: string | number | null | undefined) => toDevanagariDigits(String(s ?? ''));
   const paisa = (p: bigint) => formatNepali(p, { devanagari: true });
   const money = (m: string | null | undefined) => (m == null || m === '' ? '' : paisa(parseAmount(m)));
   const org = meta?.org;
-  const level = org?.govLevelNe ?? '';
-  const isFederal = level.includes('नेपाल');
-  const isProvince = level.includes('प्रदेश');
-  const isLocal = level.includes('स्थानीय');
+  const logoBox = 'grid h-24 w-24 place-items-center border border-dashed border-fg/50 text-xs text-subtle print:invisible';
   const sigDate = (s?: Signer | null) => (s?.at ? digits(todayBs(new Date(s.at))) : ''); // BS date, Nepal time
   const lineAmt = (l: F203Line, side: 'DR' | 'CR') => (l.side === side ? money(l.amount) : '');
   // An income voucher pays nobody: its payer and receipt no. go into the narration, the payee table stays blank.
@@ -96,13 +94,16 @@ export function Form203({ v }: { v: F203Data }) {
 
       {/* ── Header ─────────────────────────────────────────── */}
       <div className="grid grid-cols-[1fr_2fr_1fr] items-start gap-2">
-        <div className="w-fit border border-fg/70 px-3 py-2 text-center text-xs leading-relaxed">
-          <Opt on={isFederal}>नेपाल सरकार/</Opt>
-          <br />
-          <Opt on={isProvince}>प्रदेश सरकार/</Opt>
-          <br />
-          <Opt on={isLocal}>स्थानीय तह</Opt>
-        </div>
+        {/* Office logo (Settings → Organisation). Without one: an empty box on screen only, never printed. */}
+        {org?.logo ? (
+          <img src={org.logo} alt="लोगो" className="h-24 w-24 object-contain object-left-top print:h-20 print:w-20" />
+        ) : can.admin && v.status ? ( // not in the preview of an unsaved voucher: leaving would lose it
+          <Link to="/admin" state={{ tab: 'org' }} className={`${logoBox} hover:border-primary hover:text-primary`}>
+            + लोगो
+          </Link>
+        ) : (
+          <div className={logoBox}>लोगो</div>
+        )}
         <div className="space-y-1 text-center">
           {/* The office's own names (Settings → Organisation) instead of the form's "संघ/प्रदेश/स्थानीय तह" choices. */}
           <div className="font-semibold">{org?.govLevelNe}</div>
