@@ -42,8 +42,9 @@ export function ReportHeader({ title, sub }: { title: ReactNode; sub?: ReactNode
   const { name, digits, lang } = useFmt();
   const { t } = useTranslation();
   return (
-    <div className="mb-3 text-center">
-      {meta?.org.logo && <img src={meta.org.logo} alt="" className="mx-auto mb-1 h-14 w-auto object-contain print:h-12" />}
+    // Logo in the top left corner as on the voucher; the side padding keeps it clear of the centred title.
+    <div className={cx('relative mb-3 text-center', meta?.org.logo && 'min-h-24 px-24 print:min-h-20 print:px-20')}>
+      {meta?.org.logo && <img src={meta.org.logo} alt="" className="absolute left-0 top-0 h-24 w-24 object-contain object-left-top print:h-20 print:w-20" />}
       <div className="text-base font-bold">{name(meta?.org)}</div>
       <div>{lang === 'ne' ? meta?.org.districtNe : meta?.org.districtEn}</div>
       <div className="mt-1 text-base font-semibold">{title}</div>
