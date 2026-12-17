@@ -187,13 +187,12 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
         q.data && (
           <Card className="print-sheet overflow-x-auto p-4 text-[13px] print:text-[9.5px]">
             <ReportHeader title={t('cashBook.title')} sub={title} />
-            <table className="form-table min-w-[1320px]">
+            <table className="form-table min-w-[1200px]">
               <thead>
                 <tr>
                   <th rowSpan={2}>{t('common.date')}</th>
                   <th rowSpan={2}>{t('voucher.number')}</th>
-                  <th rowSpan={2} className="min-w-[170px]">{t('voucher.heads')}</th>
-                  <th rowSpan={2} className="min-w-[200px]">{t('cashBook.desc')}</th>
+                  <th rowSpan={2} className="min-w-[240px]">{t('voucher.heads')}</th>
                   <th colSpan={2}>{t('cashBook.cash')}</th>
                   <th colSpan={4}>{t('cashBook.bank')}</th>
                   <th rowSpan={2}>{t('cashBook.budgetExp')}</th>
@@ -217,7 +216,6 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
                 <tr className="font-semibold">
                   <td>{digits(q.data.opening.dateBs)}</td>
                   <td />
-                  <td />
                   <td>{t('cashBook.opening')}</td>
                   <td className="num">{z(q.data.opening.cash)}</td>
                   <td />
@@ -237,13 +235,13 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
                         </Link>
                         {!fundId && <span className="block text-[10px] text-subtle">{t(`nav.${r.fund.source}`)}/{t(`nav.${r.fund.nature}`).split(' ')[0]}</span>}
                       </td>
-                      <td><HeadNames heads={r.heads} /></td>
-                      <td>{r.narration}</td>
+                      {/* The office wants the head, not the description; the description stays on the voucher (and on hover). */}
+                      <td title={r.narration}><HeadNames heads={r.heads} /></td>
                       {colCells(r, { bankBal: r.bankBalance, cheque: r.chequeNo })}
                     </tr>
                   )),
                   <tr key={`t${m.y}${m.m}`} className="total-row bg-muted/60">
-                    <td colSpan={4}>
+                    <td colSpan={3}>
                       {months[m.m - 1]} {digits(m.y)} — {t('cashBook.monthTotal')}
                     </td>
                     {colCells(m.totals, { bankBal: m.closing.bank })}
@@ -251,7 +249,7 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
                 ])}
                 {!q.data.months.length && (
                   <tr>
-                    <td colSpan={15}>
+                    <td colSpan={14}>
                       <Empty />
                     </td>
                   </tr>
@@ -259,11 +257,11 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
               </tbody>
               <tfoot>
                 <tr className="total-row">
-                  <td colSpan={4}>{t('cashBook.yearTotal')}</td>
+                  <td colSpan={3}>{t('cashBook.yearTotal')}</td>
                   {colCells(q.data.totals, { bankBal: q.data.closing.bank })}
                 </tr>
                 <tr className="total-row">
-                  <td colSpan={4}>{t('cashBook.closing')}</td>
+                  <td colSpan={3}>{t('cashBook.closing')}</td>
                   <td className="num">{money(q.data.closing.cash)}</td>
                   <td />
                   <td colSpan={3} />
