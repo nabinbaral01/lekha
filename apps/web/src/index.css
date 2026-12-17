@@ -75,5 +75,9 @@ body { font-size: 15px; -webkit-font-smoothing: antialiased; }
   .print-sheet .form-table th, .print-sheet .form-table td { padding: 2px 3px; }
   .landscape { page: landscape; }
   @page landscape { size: A4 landscape; }
-  .print-footer { position: fixed; bottom: 0; left: 0; right: 0; font-size: 9px; display: flex; justify-content: space-between; }
+  /* Totals come after the last row: a tfoot would be repeated at the foot of every page. */
+  tfoot { display: table-row-group; }
+  tr { break-inside: avoid; }
+  /* Once, after the content. Fixed to the page bottom it printed over the table on full pages. */
+  .print-footer { margin-top: 6mm; font-size: 9px; display: flex; justify-content: space-between; break-inside: avoid; }
 }
