@@ -468,6 +468,10 @@ test('कर जम्मा with the payment: two vouchers in a row, shown in t
   expect(names(listed.find((x) => x.id === v.id))).toEqual(['कार्यालय संचालन']);
   expect(book[at + 1]).toMatchObject({ number: a.body.number + 1, bankCr: '542.00', budgetExpense: '0.00', miscDr: '542.00', miscCr: '0.00' });
 
+  // The account list shows the same money as the books.
+  const bal = (await as('lekha').get(`/funds/${fund}/account-balances?fy=${fy}`)).body as { id: string; balance: string }[];
+  expect(bal.find((x) => x.id === head.BANK)!.balance).toBe(await bankBalance());
+
   const cents = (x: string) => BigInt(x.replace('.', ''));
   expect(cents(before) - cents(await bankBalance())).toBe(3609000n); // net + tax = the whole bill
   expect((await as('lekha').get(`/funds/${fund}/tds/pending?fy=${fy}`)).body).toHaveLength(pendingBefore); // nothing left to deposit

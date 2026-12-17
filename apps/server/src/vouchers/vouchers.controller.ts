@@ -104,6 +104,11 @@ export class VouchersController {
     return this.svc.budgetPosition(a, fundId, parse(fyQuery, q).fy);
   }
 
+  @Get('funds/:fundId/account-balances')
+  balances(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Query() q: unknown) {
+    return this.svc.accountBalances(a, fundId, parse(fyQuery, q).fy);
+  }
+
   @Get('funds/:fundId/tds/pending')
   pendingTds(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Query() q: unknown) {
     return this.svc.pendingTds(a, fundId, parse(fyQuery, q).fy);

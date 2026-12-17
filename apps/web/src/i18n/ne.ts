@@ -50,7 +50,7 @@ const ne = {
     choosePayee: 'भुक्तानी पाउने छान्नुहोस्...', newPayee: 'नयाँ भुक्तानी पाउने', bill: 'बिल रकम', billNo: 'बिल नं.', billDate: 'बिल मिति', vatNotRegistered: 'यो भुक्तानी पाउने मू.अ.कर दर्ता नभएको भनी राखिएको छ। बिल जाँच गर्नुहोस्।', vatIncluded: 'बिलमा १३% मू.अ.कर समावेश छ',
     taxType: 'कर कट्टीको प्रकार', tds: 'कर कट्टी (TDS)', net: 'खुद भुक्तानी', overrideTds: 'TDS परिवर्तन गर्नुहोस्', overrideReason: 'परिवर्तनको कारण (अनिवार्य)',
     addPayee: 'अर्को भुक्तानी पाउने थप्नुहोस्', method: 'भुक्तानी माध्यम', EFT: 'विद्युतीय (EFT)', CHEQUE: 'चेक', addLine: 'हरफ थप्नुहोस्', previewTitle: 'फाराम २०३ पूर्वावलोकन',
-    duplicateTitle: 'दोहोरो बिल हुनसक्छ', duplicateConfirm: 'मैले जाँचें, यो दोहोरो होइन — सुरक्षित गर्नुहोस्', saved: 'भौचर सुरक्षित भयो', budgetLeft: 'बाँकी बजेट', showAllHeads: 'सबै शीर्षक देखाउनुहोस्',
+    duplicateTitle: 'दोहोरो बिल हुनसक्छ', duplicateConfirm: 'मैले जाँचें, यो दोहोरो होइन — सुरक्षित गर्नुहोस्', saved: 'भौचर सुरक्षित भयो', budgetLeft: 'बाँकी बजेट', balance: 'मौज्दात', received: 'प्राप्त', toDeposit: 'जम्मा गर्न बाँकी', showAllHeads: 'सबै शीर्षक देखाउनुहोस्',
     taxable: 'कर लाग्ने रकम', vat: 'मू.अ.कर', difference: 'फरक', balanced: 'डेबिट र क्रेडिट बराबर छ', account: 'खाता',
   },
   payeeForm: { type: 'प्रकार', FIRM: 'फर्म/कम्पनी', INDIVIDUAL: 'व्यक्ति', STAFF: 'कर्मचारी', GOVERNMENT: 'सरकारी निकाय', OTHER: 'अन्य', vatRegistered: 'मू.अ.कर दर्ता भएको', bankName: 'बैंक', branch: 'शाखा', addNew: '"{{name}}" नयाँ थप्नुहोस्', phone: 'फोन', address: 'ठेगाना' },

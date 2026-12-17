@@ -8,7 +8,7 @@ import { PrismaService, Tx } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AppError, Conflict, Forbidden, NotFound } from '../common/errors';
 import type { Actor } from '../common/actor';
-import { accountBalance, allocations, expenseByStatus, netByAccount, voucherHeads } from './ledger';
+import { accountBalance, allocations, expenseByStatus, netByAccount, openings, voucherHeads } from './ledger';
 import { adDate, findFiscalYear, assertPeriodOpen } from '../master/fiscal';
 
 export interface SourceCols {
@@ -711,6 +711,25 @@ export class VouchersService {
     ]);
     const heads = await voucherHeads(this.prisma, items);
     return { total, page: q.page, pageSize: q.pageSize, items: items.map(({ lines: _lines, ...v }) => ({ ...v, heads: heads.get(v.id) ?? [] })) };
+  }
+
+  /**
+   * Balance (debit positive) of every account that is not an expense head, shown when choosing an account.
+   * Bank and cash are shared, so theirs is across all funds; the others are this fund's own.
+   */
+  async accountBalances(actor: Actor, fundId: string, fiscalYearId: string) {
+    await this.fundOf(this.prisma, actor.orgId, fundId);
+    const accounts = await this.prisma.ledgerAccount.findMany({ where: { orgId: actor.orgId, kind: { not: 'EXPENSE' }, active: true }, select: { id: true, kind: true } });
+    const [openAll, netAll, openFund, netFund] = await Promise.all([
+      openings(this.prisma, fiscalYearId, null),
+      netByAccount(this.prisma, fiscalYearId, null, { kinds: ['BANK', 'CASH'] }),
+      openings(this.prisma, fiscalYearId, fundId),
+      netByAccount(this.prisma, fiscalYearId, fundId),
+    ]);
+    return accounts.map((a) => {
+      const shared = a.kind === 'BANK' || a.kind === 'CASH';
+      return { id: a.id, balance: ((shared ? openAll : openFund).get(a.id) ?? 0n) + ((shared ? netAll : netFund).get(a.id) ?? 0n) };
+    });
   }
 
   /** Per-head budget position for the entry screen (live remaining budget). */

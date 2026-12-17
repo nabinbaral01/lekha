@@ -88,6 +88,7 @@ export default function VoucherEntry() {
   const heads = useQuery({ queryKey: ['budget-position', fund.id, fy?.id], queryFn: () => api<BudgetHead[]>(`/funds/${fund.id}/budget-position?fy=${fy!.id}`), enabled: !!fy });
   const payees = useQuery({ queryKey: ['payees'], queryFn: () => api<Payee[]>('/payees') });
   const accounts = useQuery({ queryKey: ['accounts'], queryFn: () => api<Account[]>('/accounts') });
+  const balances = useQuery({ queryKey: ['account-balances', fund.id, fy?.id], queryFn: () => api<{ id: string; balance: string }[]>(`/funds/${fund.id}/account-balances?fy=${fy!.id}`), enabled: !!fy });
   const existing = useQuery({ queryKey: ['voucher', id], queryFn: () => api<any>(`/vouchers/${id}`), enabled: !!id }); // eslint-disable-line @typescript-eslint/no-explicit-any
 
   useEffect(() => {
@@ -234,7 +235,31 @@ export default function VoucherEntry() {
   if (existing.data && existing.data.status !== 'DRAFT') return <ErrorBox error={new ApiError(409, 'VOUCHER_NOT_DRAFT')} />;
   const headLabel = (x: BudgetHead) => `${x.code}${x.activityNo ? `/${x.activityNo}` : ''} · ${name(x)}`;
   const accLabel = (a: Account) => `${a.code}${a.activityNo ? `/${a.activityNo}` : ''} · ${name(a)}`;
-  const manualAccounts = (accounts.data ?? []).filter((a) => a.active && (a.kind !== 'EXPENSE' || a.nature === fund.nature));
+  // Only accounts this fund may use; heads with a budget first, then bank, cash and the rest, then heads without one.
+  const budgetOf = new Map((heads.data ?? []).map((x) => [x.id, x]));
+  const balanceOf = new Map((balances.data ?? []).map((x) => [x.id, parseAmount(x.balance)]));
+  const rank = (a: Account) => (a.kind === 'EXPENSE' ? (parseAmount(budgetOf.get(a.id)?.allocated ?? '0') !== 0n ? 0 : 9) : 1 + ['BANK', 'CASH', 'TDS_PAYABLE', 'ADVANCE', 'DEPOSIT', 'REVENUE', 'OTHER'].indexOf(a.kind));
+  const manualAccounts = (accounts.data ?? [])
+    .filter((a) => a.active && (a.kind !== 'EXPENSE' || a.nature === fund.nature) && (!a.source || a.source === fund.source))
+    .sort((a, b) => rank(a) - rank(b));
+  /** Money beside an account: budget left on an expense head, otherwise its balance in its usual direction. */
+  const accountMoney = (a: Account): { label: string; value: bigint } | null => {
+    if (a.kind === 'EXPENSE') return budgetOf.has(a.id) ? { label: t('entry.budgetLeft'), value: parseAmount(budgetOf.get(a.id)!.remaining) } : null;
+    const b = balanceOf.get(a.id);
+    if (b === undefined) return null;
+    const credit = a.kind === 'REVENUE' || a.kind === 'TDS_PAYABLE' || a.kind === 'DEPOSIT';
+    return { label: t(a.kind === 'REVENUE' ? 'entry.received' : a.kind === 'TDS_PAYABLE' ? 'entry.toDeposit' : 'entry.balance'), value: credit ? -b : b };
+  };
+  const moneyTag = (a: Account) => {
+    const m = accountMoney(a);
+    if (!m) return null;
+    const bad = a.kind === 'EXPENSE' ? m.value <= 0n : m.value < 0n;
+    return (
+      <span className={cx('whitespace-nowrap tabular-nums', bad ? 'text-danger' : 'text-subtle')}>
+        {m.label}: {paisa(m.value)}
+      </span>
+    );
+  };
 
   return (
     <div>
@@ -487,7 +512,7 @@ export default function VoucherEntry() {
             </Card>
           </>
         ) : (
-          <Card className="overflow-x-auto p-4">
+          <Card className="overflow-x-auto p-4 xl:overflow-visible">
             <table className="w-full min-w-[1100px] text-sm">
               <thead className="text-left text-subtle">
                 <tr>
@@ -513,7 +538,17 @@ export default function VoucherEntry() {
                       </Select>
                     </td>
                     <td className="py-1 pr-2">
-                      <Combobox items={manualAccounts} value={l.accountId} onChange={(v) => setLine(i, { accountId: v })} getKey={(a) => a.id} getLabel={accLabel} placeholder={t('entry.chooseHead')} />
+                      <Combobox items={manualAccounts} value={l.accountId} onChange={(v) => setLine(i, { accountId: v })} getKey={(a) => a.id} getLabel={accLabel} placeholder={t('entry.chooseHead')}
+                        renderItem={(a) => (
+                          <div className="flex flex-wrap justify-between gap-x-3">
+                            <span>{accLabel(a)}</span>
+                            {moneyTag(a)}
+                          </div>
+                        )}
+                      />
+                      {manualAccounts.filter((a) => a.id === l.accountId).map((a) => (
+                        <div key={a.id} className="mt-1 text-xs">{moneyTag(a)}</div>
+                      ))}
                     </td>
                     {(['activityNo', 'componentNo', 'src1Agency', 'src1Method', 'src2Agency', 'src2Method'] as const).map((k) => (
                       <td key={k} className="py-1 pr-2">

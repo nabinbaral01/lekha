@@ -52,7 +52,7 @@ const en: typeof ne = {
     choosePayee: 'Choose payee...', newPayee: 'New payee', bill: 'Bill amount', billNo: 'Bill no.', billDate: 'Bill date', vatNotRegistered: 'This payee is saved as not VAT registered. Please check the bill.', vatIncluded: 'Bill includes 13% VAT',
     taxType: 'TDS type', tds: 'TDS withheld', net: 'Net payable', overrideTds: 'Change TDS', overrideReason: 'Reason for change (required)',
     addPayee: 'Add another payee', method: 'Payment method', EFT: 'Electronic (EFT)', CHEQUE: 'Cheque', addLine: 'Add line', previewTitle: 'Form 203 preview',
-    duplicateTitle: 'Possible duplicate bill', duplicateConfirm: "I checked — it's not a duplicate. Save", saved: 'Voucher saved', budgetLeft: 'Budget left', showAllHeads: 'Show all heads',
+    duplicateTitle: 'Possible duplicate bill', duplicateConfirm: "I checked — it's not a duplicate. Save", saved: 'Voucher saved', budgetLeft: 'Budget left', balance: 'Balance', received: 'Received', toDeposit: 'To deposit', showAllHeads: 'Show all heads',
     taxable: 'Taxable amount', vat: 'VAT', difference: 'Difference', balanced: 'Debit equals credit', account: 'Account',
   },
   payeeForm: { type: 'Type', FIRM: 'Firm / company', INDIVIDUAL: 'Individual', STAFF: 'Staff', GOVERNMENT: 'Government body', OTHER: 'Other', vatRegistered: 'VAT registered', bankName: 'Bank', branch: 'Branch', addNew: 'Add new "{{name}}"', phone: 'Phone', address: 'Address' },
