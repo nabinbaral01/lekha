@@ -14,6 +14,7 @@ import { BsDateInput } from '../components/BsDateInput';
 import { BankFields } from '../components/BankFields';
 import { PayeeForm } from '../components/PayeeForm';
 import { RemovePayee } from '../components/RemovePayee';
+import { RecycleBin } from '../components/RecycleBin';
 import { Badge, Button, Card, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner } from '../components/ui';
 
 /** Runs an async save with busy/error state; refreshes cached data on success. */
@@ -41,7 +42,7 @@ function useSave() {
   return { busy, err, ok, run };
 }
 
-const TABS = ['org', 'subheads', 'budget', 'opening', 'numbering', 'periods', 'users', 'taxes', 'accounts', 'payees'] as const;
+const TABS = ['org', 'subheads', 'budget', 'opening', 'numbering', 'periods', 'users', 'taxes', 'accounts', 'payees', 'fresh'] as const;
 
 export default function Admin() {
   const { t } = useTranslation();
@@ -69,6 +70,7 @@ export default function Admin() {
       {tab === 'taxes' && <TaxTab />}
       {tab === 'accounts' && <AccountsTab />}
       {tab === 'payees' && <PayeesTab />}
+      {tab === 'fresh' && <RecycleBin />}
     </div>
   );
 }
@@ -1072,7 +1074,7 @@ export function AuditPage() {
           <div className="w-56">
             <Select value={entity} onChange={(e) => (setEntity(e.target.value), setPage(1))}>
               <option value="">{t('common.all')}</option>
-              {['Voucher', 'User', 'Payee', 'BudgetEntry', 'OpeningBalance', 'TaxRule', 'LedgerAccount', 'Organization', 'FiscalYear', 'CashBook', 'BudgetStatement', 'VoucherCounter'].map((e) => (
+              {['Voucher', 'User', 'Payee', 'BudgetEntry', 'OpeningBalance', 'TaxRule', 'LedgerAccount', 'Organization', 'FiscalYear', 'CashBook', 'BudgetStatement', 'VoucherCounter', 'RecycleBin'].map((e) => (
                 <option key={e}>{e}</option>
               ))}
             </Select>

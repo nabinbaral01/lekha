@@ -429,3 +429,17 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([at])
 }
+
+/// रिसाइकल बिन: every voucher removed by one "start afresh". Deleted again once restored.
+model RecycleBatch {
+  id           String   @id @default(uuid())
+  orgId        String
+  removedById  String
+  removedBy    String
+  removedAt    DateTime @default(now())
+  voucherCount Int
+  refIds       String[] // accounts and payees used by these vouchers: they must not be deleted for good meanwhile
+  data         Json // { vouchers (with lines, payees, attachments), counters }; money as paisa strings
+
+  @@index([orgId, removedAt])
+}

@@ -6,6 +6,7 @@ import { AuthService } from './auth/auth.service';
 import { AuthGuard } from './auth/auth.guard';
 import { AuthController } from './auth/auth.controller';
 import { MasterController } from './master/master.controller';
+import { RecycleController } from './master/recycle.controller';
 import { VouchersService } from './vouchers/vouchers.service';
 import { VouchersController } from './vouchers/vouchers.controller';
 import { ReportsService } from './reports/reports.service';
@@ -13,7 +14,7 @@ import { ReportsController } from './reports/reports.controller';
 import { AllExceptionsFilter } from './common/exception.filter';
 
 @Module({
-  controllers: [AuthController, MasterController, VouchersController, ReportsController],
+  controllers: [AuthController, MasterController, RecycleController, VouchersController, ReportsController],
   providers: [
     PrismaService,
     AuditService,

@@ -505,6 +505,41 @@ test('removing a payee: never used is deleted, used is hidden, and the same PAN 
   expect((await as('lekha').post('/payees', { name: 'x', pan: '301234568' })).body.code).toBe('PAYEE_PAN_EXISTS');
 });
 
+test('start afresh: vouchers go to the recycle bin, budgets stay, and a restore puts everything back', async () => {
+  const books = async () => JSON.stringify(await Promise.all([fund, capitalFund, grantRecurrent].map(async (f) => [(await as('admin').get(`/reports/cash-book/${f}?fy=${fy}`)).body, (await as('admin').get(`/funds/${f}/account-balances?fy=${fy}`)).body])));
+  const rows = async () => JSON.stringify(await Promise.all([prisma.voucher.findMany({ orderBy: { id: 'asc' } }), prisma.voucherLine.findMany({ orderBy: { id: 'asc' } }), prisma.voucherPayee.findMany({ orderBy: { id: 'asc' } }), prisma.voucherCounter.findMany({ orderBy: [{ fundId: 'asc' }, { fiscalYearId: 'asc' }] })]));
+  const kept = async () => JSON.stringify(await Promise.all([prisma.budgetEntry.findMany({ orderBy: { id: 'asc' } }), prisma.openingBalance.findMany({ orderBy: { id: 'asc' } }), prisma.ledgerAccount.findMany({ orderBy: { id: 'asc' } })]));
+  const [b0, r0, k0, n] = [await books(), await rows(), await kept(), await prisma.voucher.count()];
+
+  expect((await as('lekha').post('/recycle-bin', { password: 'Lekha12345' })).status).toBe(403);
+  expect((await as('auditor').get('/recycle-bin')).status).toBe(403);
+  expect((await as('admin').post('/recycle-bin', { password: 'wrong' })).body.code).toBe('PASSWORD_CURRENT_WRONG');
+  expect(await prisma.voucher.count()).toBe(n);
+
+  const c = await as('admin').post('/recycle-bin', { password: 'Admin12345' });
+  expect(c.body.count).toBe(n);
+  expect(await prisma.voucher.count()).toBe(0);
+  expect(await kept()).toBe(k0);
+  expect(await bankBalance()).toBe('50309038.73'); // only the opening balance is left
+  expect((await as('admin').post('/recycle-bin', { password: 'Admin12345' })).body.code).toBe('BIN_NOTHING_TO_CLEAR');
+  expect((await as('admin').get(`/recycle-bin/${c.body.id}`)).body).toHaveLength(n);
+  // A payee used only by binned vouchers is kept for them.
+  expect((await as('admin').del(`/payees/${payee.person}`)).body.result).toBe('hidden');
+
+  // Numbering starts again; the new no. 1 blocks a restore until it is binned too.
+  const draft = { dateBs: '2083.03.30', narration: 'x', mode: 'MANUAL', lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '1' }, { side: 'CR', accountId: head.BANK, amount: '1' }] };
+  const v = (await as('lekha').post(`/funds/${fund}/vouchers`, draft)).body;
+  expect((await as('lekha').post(`/vouchers/${v.id}/approve`)).body.number).toBe(1);
+  expect((await as('admin').post(`/recycle-bin/${c.body.id}/restore`)).body.code).toBe('BIN_NUMBERS_TAKEN');
+  expect((await as('admin').post('/recycle-bin', { password: 'Admin12345' })).body.count).toBe(1);
+
+  expect((await as('admin').post(`/recycle-bin/${c.body.id}/restore`)).body.count).toBe(n);
+  expect(await rows()).toBe(r0);
+  expect(await books()).toBe(b0);
+  expect((await as('admin').get('/recycle-bin')).body.batches).toHaveLength(1);
+  expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
+});
+
 // Last on purpose: it leaves the shared bank account below zero.
 test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
   const amount = '999999999';

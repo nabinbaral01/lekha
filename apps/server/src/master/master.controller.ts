@@ -194,7 +194,8 @@ export class MasterController {
       const used =
         (await tx.voucherLine.count({ where: { accountId: id } })) +
         (await tx.budgetEntry.count({ where: { accountId: id } })) +
-        (await tx.openingBalance.count({ where: { accountId: id } }));
+        (await tx.openingBalance.count({ where: { accountId: id } })) +
+        (await tx.recycleBatch.count({ where: { refIds: { has: id } } }));
       if (used) {
         const after = await tx.ledgerAccount.update({ where: { id }, data: { active: false } });
         await this.audit.record(tx, a, 'UPDATE', 'LedgerAccount', id, before, after);
@@ -311,7 +312,7 @@ export class MasterController {
     return this.prisma.$transaction(async (tx) => {
       const before = await tx.payee.findFirst({ where: { id, orgId: a.orgId } });
       if (!before) throw NotFound();
-      if (await tx.voucherPayee.count({ where: { payeeId: id } })) {
+      if ((await tx.voucherPayee.count({ where: { payeeId: id } })) + (await tx.recycleBatch.count({ where: { refIds: { has: id } } }))) {
         const after = await tx.payee.update({ where: { id }, data: { active: false } });
         await this.audit.record(tx, a, 'UPDATE', 'Payee', id, before, after);
         return { result: 'hidden' as const };
