@@ -79,6 +79,7 @@ const en: typeof ne = {
     importPreview: 'This is what will happen in {{fund}}, FY {{fy}}. Check it and press "Apply" — nothing is saved yet.', importApply: 'Apply', importDone: 'Budget imported from Excel.', 
     import_create: 'New head + budget', import_rename: 'Rename + budget', import_same: 'Budget only',
     remove: 'Remove', editHead: 'Edit expense head', headDeleted: '"{{name}}" removed.', headHidden: '"{{name}}" was already used, so it was hidden — old vouchers and reports are unchanged.',
+    removePayeeMsg: 'Remove "{{name}}" from the payee list? If it is on no voucher it is deleted; if a voucher already uses it, it is only hidden and the voucher stays as it is.', hiddenPayee: 'Hidden', showPayee: 'Show again',
     removeHeadMsg: 'Remove "{{name}}"? If it was never used it is deleted; if a voucher or budget already uses it, it is only hidden from the lists.',
     removeSharedHeadMsg: '"{{name}}" is shared by the internal and grant funds — removing it removes it from all funds. Never used: deleted; already used: only hidden from the lists.',
     headSource: 'Used in which funds', bothSources: 'Both internal and grant',

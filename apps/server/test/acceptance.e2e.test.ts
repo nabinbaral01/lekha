@@ -22,6 +22,7 @@ const http = () => request(app.getHttpServer());
 const as = (who: string) => ({
   get: (u: string) => http().get(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`),
   post: (u: string, b: object = {}) => http().post(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`).send(b),
+  del: (u: string) => http().delete(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`),
   put: (u: string, b: object = {}) => http().put(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`).send(b),
 });
 
@@ -483,6 +484,25 @@ test('कर जम्मा with the payment: two vouchers in a row, shown in t
   const m = (await as('lekha').post(`/funds/${fund}/vouchers`, { dateBs: '2083.03.15', narration: 'x', mode: 'MANUAL', lines: [{ side: 'DR', accountId: head['कार्यालय संचालन'], amount: '1' }, { side: 'CR', accountId: head.BANK, amount: '1' }] })).body;
   expect((await as('lekha').post(`/vouchers/${m.id}/approve`, { taxDeposit: { dateBs: '2083.03.15', eftRef: '' } })).body.code).toBe('TAX_DEPOSIT_EMPTY');
   await as('lekha').post(`/vouchers/${m.id}/cancel`, { reason: 'cleanup' }).expect(201);
+});
+
+test('removing a payee: never used is deleted, used is hidden, and the same PAN brings it back', async () => {
+  const list = async (q = '') => (await as('lekha').get(`/payees${q}`)).body as { id: string; active: boolean }[];
+  const spare = (await as('lekha').post('/payees', { name: 'test payee', pan: '123456789' })).body.id;
+  expect((await as('auditor').del(`/payees/${spare}`)).status).toBe(403);
+  expect((await as('lekha').del(`/payees/${spare}`)).body.result).toBe('deleted');
+  expect((await list('?all=true')).some((p) => p.id === spare)).toBe(false);
+
+  const rows = await prisma.voucherPayee.count({ where: { payeeId: payee.firm } });
+  expect(rows).toBeGreaterThan(0);
+  expect((await as('lekha').del(`/payees/${payee.firm}`)).body.result).toBe('hidden');
+  expect((await list()).some((p) => p.id === payee.firm)).toBe(false);
+  expect((await list('?all=true')).find((p) => p.id === payee.firm)?.active).toBe(false);
+  expect(await prisma.voucherPayee.count({ where: { payeeId: payee.firm } })).toBe(rows);
+
+  const back = await as('lekha').post('/payees', { name: 'ताप्लेजुङ सप्लायर्स', pan: '301234568', bankName: 'राष्ट्रिय वाणिज्य बैंक', accountNo: '2200300400' });
+  expect(back.body).toMatchObject({ id: payee.firm, active: true });
+  expect((await as('lekha').post('/payees', { name: 'x', pan: '301234568' })).body.code).toBe('PAYEE_PAN_EXISTS');
 });
 
 // Last on purpose: it leaves the shared bank account below zero.

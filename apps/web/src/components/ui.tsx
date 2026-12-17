@@ -1,6 +1,6 @@
 import { ButtonHTMLAttributes, forwardRef, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Check, ChevronDown, Loader2, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Loader2, Trash2, X } from 'lucide-react';
 import { ApiError } from '../lib/api';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -198,11 +198,14 @@ export function Confirm({
 
 /** Searchable select (keyboard friendly): type to filter, ↑/↓ to move, Enter to pick. */
 export function Combobox<T>({
-  items, value, onChange, getKey, getLabel, renderItem, placeholder, invalid, autoFocus, footer,
+  items, value, onChange, getKey, getLabel, renderItem, placeholder, invalid, autoFocus, footer, onRemove,
 }: {
   items: T[]; value: string | null; onChange: (key: string) => void; getKey: (i: T) => string; getLabel: (i: T) => string;
   renderItem?: (i: T) => ReactNode; placeholder?: string; invalid?: boolean; autoFocus?: boolean; footer?: ReactNode;
+  /** Shows a delete button on every row. */
+  onRemove?: (i: T) => void;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
@@ -227,6 +230,7 @@ export function Combobox<T>({
         placeholder={selected ? getLabel(selected) : placeholder}
         value={open ? q : selected ? getLabel(selected) : ''}
         onFocus={() => (setOpen(true), setHi(0))}
+        onClick={() => setOpen(true)}
         onChange={(e) => (setQ(e.target.value), setOpen(true), setHi(0))}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') (e.preventDefault(), setOpen(true), setHi((h) => Math.min(h + 1, list.length - 1)));
@@ -239,15 +243,23 @@ export function Combobox<T>({
       {open && (
         <div className="absolute z-40 mt-1 max-h-72 w-full overflow-auto rounded-md border border-border bg-surface shadow-lg">
           {list.map((i, k) => (
-            <button
-              type="button"
-              key={getKey(i)}
-              onMouseDown={(e) => (e.preventDefault(), pick(i))}
-              onMouseEnter={() => setHi(k)}
-              className={cx('block w-full px-3 py-2 text-left text-sm', k === hi ? 'bg-primary-soft' : '', getKey(i) === value && 'font-semibold')}
-            >
-              {renderItem ? renderItem(i) : getLabel(i)}
-            </button>
+            <div key={getKey(i)} onMouseEnter={() => setHi(k)} className={cx('flex items-center', k === hi && 'bg-primary-soft')}>
+              <button type="button" onMouseDown={(e) => (e.preventDefault(), pick(i))} className={cx('block min-w-0 flex-1 px-3 py-2 text-left text-sm', getKey(i) === value && 'font-semibold')}>
+                {renderItem ? renderItem(i) : getLabel(i)}
+              </button>
+              {onRemove && (
+                <button
+                  type="button"
+                  title={t('common.remove')}
+                  aria-label={`${t('common.remove')}: ${getLabel(i)}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => (setOpen(false), onRemove(i))}
+                  className="mr-1 shrink-0 rounded p-2 text-danger hover:bg-danger-soft"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           ))}
           {!list.length && <div className="px-3 py-2 text-sm text-subtle">—</div>}
           {footer}

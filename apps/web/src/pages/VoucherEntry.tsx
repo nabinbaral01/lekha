@@ -12,6 +12,7 @@ import { FundCrumb, useFund } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { Form203, F203Data } from '../components/Form203';
 import { PayeeForm } from '../components/PayeeForm';
+import { RemovePayee } from '../components/RemovePayee';
 import { TaxDepositSection, useTaxDeposit } from '../components/TaxDeposit';
 import { Badge, Button, Card, Combobox, cx, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner, Textarea } from '../components/ui';
 
@@ -86,7 +87,8 @@ export default function VoucherEntry() {
   const [newPayeeFor, setNewPayeeFor] = useState<number | null>(null);
 
   const heads = useQuery({ queryKey: ['budget-position', fund.id, fy?.id], queryFn: () => api<BudgetHead[]>(`/funds/${fund.id}/budget-position?fy=${fy!.id}`), enabled: !!fy });
-  const payees = useQuery({ queryKey: ['payees'], queryFn: () => api<Payee[]>('/payees') });
+  const payees = useQuery({ queryKey: ['payees'], queryFn: () => api<Payee[]>('/payees?all=true') });
+  const [removingPayee, setRemovingPayee] = useState<Payee | null>(null);
   const accounts = useQuery({ queryKey: ['accounts'], queryFn: () => api<Account[]>('/accounts') });
   const balances = useQuery({ queryKey: ['account-balances', fund.id, fy?.id], queryFn: () => api<{ id: string; balance: string }[]>(`/funds/${fund.id}/account-balances?fy=${fy!.id}`), enabled: !!fy });
   const existing = useQuery({ queryKey: ['voucher', id], queryFn: () => api<any>(`/vouchers/${id}`), enabled: !!id }); // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -404,7 +406,8 @@ export default function VoucherEntry() {
                   <div className="grid gap-4 lg:grid-cols-[2fr_1fr_1fr]">
                     <Field required label={t('entry.payee')} hint={p ? `PAN ${digits(p.pan || '—')} · ${p.bankName} ${digits(p.accountNo)}${p.vatRegistered ? ' · VAT' : ''}` : undefined}>
                       <Combobox
-                        items={payees.data ?? []}
+                        items={(payees.data ?? []).filter((x) => x.active || x.id === r.payeeId)}
+                        onRemove={setRemovingPayee}
                         value={r.payeeId}
                         onChange={(v) => pickPayee(i, v)}
                         getKey={(x) => x.id}
@@ -618,10 +621,11 @@ export default function VoucherEntry() {
       <Modal open={!!preview} onClose={() => setPreview(null)} title={t('entry.previewTitle')} wide>
         {preview && <Form203 v={preview} />}
       </Modal>
+      <RemovePayee payee={removingPayee} onClose={() => setRemovingPayee(null)} onRemoved={(id) => setRows((rs) => rs.map((r) => (r.payeeId === id ? { ...r, payeeId: null } : r)))} />
       <Modal open={newPayeeFor !== null} onClose={() => setNewPayeeFor(null)} title={t('entry.newPayee')}>
         <PayeeForm
           onSaved={(p) => {
-            qc.setQueryData<Payee[]>(['payees'], (old) => [...(old ?? []), p]);
+            qc.setQueryData<Payee[]>(['payees'], (old) => [...(old ?? []).filter((x) => x.id !== p.id), p]);
             if (newPayeeFor !== null) pickPayee(newPayeeFor, p.id, p);
             setNewPayeeFor(null);
           }}

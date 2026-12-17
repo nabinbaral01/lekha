@@ -13,6 +13,7 @@ import { Breadcrumb } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { BankFields } from '../components/BankFields';
 import { PayeeForm } from '../components/PayeeForm';
+import { RemovePayee } from '../components/RemovePayee';
 import { Badge, Button, Card, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner } from '../components/ui';
 
 /** Runs an async save with busy/error state; refreshes cached data on success. */
@@ -990,6 +991,12 @@ function PayeesTab() {
   const [search, setSearch] = useState('');
   const list = useQuery({ queryKey: ['payees', 'all', search], queryFn: () => api<Payee[]>(`/payees?all=true${search ? `&search=${encodeURIComponent(search)}` : ''}`) });
   const [edit, setEdit] = useState<Payee | 'new' | null>(null);
+  const [removing, setRemoving] = useState<Payee | null>(null);
+  const qc = useQueryClient();
+  const restore = async (p: Payee) => {
+    await patch(`/payees/${p.id}`, { active: true });
+    qc.invalidateQueries({ queryKey: ['payees'] });
+  };
   return (
     <div className="space-y-4">
       <div className="flex justify-between gap-3">
@@ -1003,7 +1010,9 @@ function PayeesTab() {
           <tbody>
             {(list.data ?? []).map((p) => (
               <tr key={p.id} className="border-b border-border last:border-0">
-                <td className="px-3 py-2 font-medium">{p.name}</td>
+                <td className="px-3 py-2 font-medium">
+                  {p.name} {!p.active && <Badge>{t('admin.hiddenPayee')}</Badge>}
+                </td>
                 <td className="px-3 py-2 tabular-nums">{digits(p.pan)}</td>
                 <td className="px-3 py-2">{p.vatRegistered && <Badge tone="primary">VAT</Badge>}</td>
                 <td className="px-3 py-2">{t(`payeeForm.${p.payeeType}`)}</td>
@@ -1014,6 +1023,15 @@ function PayeesTab() {
                   <Button size="sm" variant="ghost" onClick={() => setEdit(p)}>
                     {t('common.edit')}
                   </Button>
+                  {p.active ? (
+                    <Button size="sm" variant="ghost" className="text-danger" title={t('common.remove')} aria-label={`${t('common.remove')}: ${p.name}`} onClick={() => setRemoving(p)}>
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={() => restore(p)}>
+                      {t('admin.showPayee')}
+                    </Button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -1021,6 +1039,7 @@ function PayeesTab() {
         </table>
         {!list.data?.length && <Empty />}
       </Card>
+      <RemovePayee payee={removing} onClose={() => setRemoving(null)} />
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === 'new' ? t('entry.newPayee') : t('common.edit')}>
         {edit && <PayeeForm initial={edit === 'new' ? undefined : edit} onSaved={() => setEdit(null)} />}
       </Modal>

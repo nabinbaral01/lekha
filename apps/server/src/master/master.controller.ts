@@ -243,7 +243,7 @@ export class MasterController {
     const p = parse(z.object({ search: z.string().max(100).optional(), all: z.coerce.boolean().optional() }), q);
     return this.prisma.payee.findMany({
       where: { orgId: a.orgId, ...(p.all ? {} : { active: true }), ...(p.search ? { OR: [{ name: { contains: p.search, mode: 'insensitive' } }, { pan: { contains: p.search } }] } : {}) },
-      orderBy: { name: 'asc' },
+      orderBy: [{ active: 'desc' }, { name: 'asc' }],
       take: 200,
     });
   }
@@ -276,7 +276,14 @@ export class MasterController {
     const p = parse(this.payeeSchema, body);
     if (p.vatRegistered && !p.pan) throw new AppError('VAT_PAYEE_PAN_REQUIRED');
     return this.prisma.$transaction(async (tx) => {
-      if (p.pan && (await tx.payee.findFirst({ where: { orgId: a.orgId, pan: p.pan } }))) throw Conflict('PAYEE_PAN_EXISTS', { pan: p.pan });
+      const same = p.pan ? await tx.payee.findFirst({ where: { orgId: a.orgId, pan: p.pan }, orderBy: { active: 'desc' } }) : null;
+      if (same?.active) throw Conflict('PAYEE_PAN_EXISTS', { pan: p.pan });
+      if (same) {
+        // Removed earlier but kept for its vouchers: entering the same PAN again brings it back.
+        const back = await tx.payee.update({ where: { id: same.id }, data: { ...p, active: true } });
+        await this.audit.record(tx, a, 'UPDATE', 'Payee', same.id, same, back);
+        return back;
+      }
       const payee = await tx.payee.create({ data: { ...p, orgId: a.orgId } });
       await this.audit.record(tx, a, 'CREATE', 'Payee', payee.id, undefined, payee);
       return payee;
@@ -294,6 +301,24 @@ export class MasterController {
       const after = await tx.payee.update({ where: { id }, data: p });
       await this.audit.record(tx, a, 'UPDATE', 'Payee', id, before, after);
       return after;
+    });
+  }
+
+  /** Removes a payee. On no voucher → deleted for good; on any voucher → hidden, so the vouchers and TDS register stay intact. */
+  @Roles('SUPER_ADMIN', 'ACCOUNTANT')
+  @Delete('payees/:id')
+  removePayee(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const before = await tx.payee.findFirst({ where: { id, orgId: a.orgId } });
+      if (!before) throw NotFound();
+      if (await tx.voucherPayee.count({ where: { payeeId: id } })) {
+        const after = await tx.payee.update({ where: { id }, data: { active: false } });
+        await this.audit.record(tx, a, 'UPDATE', 'Payee', id, before, after);
+        return { result: 'hidden' as const };
+      }
+      await tx.payee.delete({ where: { id } });
+      await this.audit.record(tx, a, 'DELETE', 'Payee', id, before, undefined);
+      return { result: 'deleted' as const };
     });
   }
 
