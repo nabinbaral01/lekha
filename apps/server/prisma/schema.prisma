@@ -437,7 +437,8 @@ model RecycleBatch {
   removedById  String
   removedBy    String
   removedAt    DateTime @default(now())
-  voucherCount Int
+  voucherCount Int // still in the bin
+  partial      Boolean  @default(false) // some were already restored one by one
   refIds       String[] // accounts and payees used by these vouchers: they must not be deleted for good meanwhile
   data         Json // { vouchers (with lines, payees, attachments), counters }; money as paisa strings
 

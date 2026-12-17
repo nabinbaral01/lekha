@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/commo
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { BS_MONTHS_NE, parseBs, toDecimalString } from '@pa/core';
+import { BS_MONTHS_NE, parseBs, toDecimalString, toDevanagariDigits } from '@pa/core';
 import { PrismaService, type Tx } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { Actor, CurrentActor, Roles } from '../common/actor';
@@ -11,7 +11,7 @@ import { AppError, Conflict, NotFound } from '../common/errors';
 
 type Row = Record<string, unknown>;
 interface Snapshot {
-  vouchers: (Row & { id: string; fundId: string; fiscalYearId: string; number: number | null; dateBs: string; status: string; narration: string; totalAmount: string; lines: Row[]; payees: Row[]; attachments: Row[] })[];
+  vouchers: (Row & { id: string; fundId: string; fiscalYearId: string; number: number | null; dateBs: string; status: string; mode: string; narration: string; totalAmount: string; lines: Row[]; payees: Row[]; attachments: Row[]; newNumber?: number; newNarration?: string })[];
   counters: { fundId: string; fiscalYearId: string; nextNumber: number }[];
 }
 
@@ -30,6 +30,23 @@ const fromPlain = (model: string, rows: Row[]) => {
   return rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, big.has(k) && v !== null ? BigInt(v as string) : v]))) as never;
 };
 
+/** Accounts and payees these vouchers need. */
+const refs = (vouchers: { lines: Row[]; payees: Row[] }[]) => [...new Set(vouchers.flatMap((v) => [...v.lines.map((l) => l.accountId as string), ...v.payees.flatMap((p) => (p.payeeId as string | null) ?? [])]))];
+
+/** For each voucher, every voucher that must move with it (itself included): payments and their tax deposits. */
+function linked(vouchers: Snapshot['vouchers']): Map<string, string[]> {
+  const group = new Map(vouchers.map((v) => [v.id, [v.id]]));
+  for (const v of vouchers) {
+    for (const other of [...v.payees.map((p) => p.depositVoucherId as string | null), v.reversalOfId as string | null]) {
+      const [x, y] = [group.get(v.id)!, other ? group.get(other) : undefined];
+      if (!y || x === y) continue;
+      x.push(...y);
+      for (const m of y) group.set(m, x);
+    }
+  }
+  return group;
+}
+
 const LONG = { maxWait: 10000, timeout: 25000 };
 
 /** Settings → start afresh: empties the books into a recycle bin, from which they can be put back. */
@@ -42,7 +59,7 @@ export class RecycleController {
   async list(@CurrentActor() a: Actor) {
     const [current, batches] = await Promise.all([
       this.prisma.voucher.count({ where: { orgId: a.orgId } }),
-      this.prisma.recycleBatch.findMany({ where: { orgId: a.orgId }, orderBy: { removedAt: 'desc' }, select: { id: true, removedBy: true, removedAt: true, voucherCount: true } }),
+      this.prisma.recycleBatch.findMany({ where: { orgId: a.orgId }, orderBy: { removedAt: 'desc' }, select: { id: true, removedBy: true, removedAt: true, voucherCount: true, partial: true } }),
     ]);
     return { current, batches };
   }
@@ -50,8 +67,9 @@ export class RecycleController {
   @Get(':id')
   async view(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
     const { vouchers } = (await this.batch(this.prisma, a, id)).data as unknown as Snapshot;
+    const groups = linked(vouchers);
     return vouchers
-      .map((v) => ({ id: v.id, fundId: v.fundId, number: v.number, dateBs: v.dateBs, status: v.status, narration: v.narration, totalAmount: toDecimalString(BigInt(v.totalAmount)) }))
+      .map((v) => ({ id: v.id, group: groups.get(v.id)!, fundId: v.fundId, number: v.number, dateBs: v.dateBs, status: v.status, narration: v.narration, totalAmount: toDecimalString(BigInt(v.totalAmount)) }))
       .sort((x, y) => x.fundId.localeCompare(y.fundId) || x.dateBs.localeCompare(y.dateBs) || (x.number ?? 1e9) - (y.number ?? 1e9));
   }
 
@@ -70,9 +88,8 @@ export class RecycleController {
       const ofOrg = { fundId: { in: funds.map((f) => f.id) } };
       const counters = await tx.voucherCounter.findMany({ where: ofOrg });
       const ids = vouchers.map((v) => v.id);
-      const refIds = [...new Set(vouchers.flatMap((v) => [...v.lines.map((l) => l.accountId), ...v.payees.flatMap((p) => p.payeeId ?? [])]))];
       const batch = await tx.recycleBatch.create({
-        data: { orgId: a.orgId, removedById: a.userId, removedBy: user.fullName, voucherCount: ids.length, refIds, data: toPlain({ vouchers, counters }) as Prisma.InputJsonValue },
+        data: { orgId: a.orgId, removedById: a.userId, removedBy: user.fullName, voucherCount: ids.length, refIds: refs(vouchers), data: toPlain({ vouchers, counters }) as Prisma.InputJsonValue },
         select: { id: true },
       });
       const { count } = await tx.voucher.deleteMany({ where: { id: { in: ids } } });
@@ -84,31 +101,72 @@ export class RecycleController {
     }, LONG);
   }
 
-  /** Puts a batch back exactly as it was. Refused if a new voucher already took one of its numbers. */
+  /**
+   * Whole batch: back exactly as it was; refused if new vouchers already took its numbers.
+   * Chosen vouchers (ids), or what is left of a batch after that: finalised ones get the next free numbers, so the
+   * series has no gaps. A payment and the voucher that deposited its TDS always come back together.
+   */
   @Post(':id/restore')
-  restore(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
+  restore(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).min(1).max(50000).optional() }), body ?? {});
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, a);
-      const { vouchers, counters } = (await this.batch(tx, a, id)).data as unknown as Snapshot;
+      const batch = await this.batch(tx, a, id);
+      const snap = batch.data as unknown as Snapshot;
+      const groups = linked(snap.vouchers);
+      const wanted = ids && new Set(ids.flatMap((x) => groups.get(x) ?? []));
+      if (wanted && ids.some((x) => !groups.has(x))) throw Conflict('VOUCHER_STALE');
+      const vouchers = wanted ? snap.vouchers.filter((v) => wanted.has(v.id)) : snap.vouchers;
+      const rest = wanted ? snap.vouchers.filter((v) => !wanted.has(v.id)) : [];
       await this.assertOpen(tx, vouchers);
-      for (const c of counters) {
-        const numbers = vouchers.filter((v) => v.fundId === c.fundId && v.fiscalYearId === c.fiscalYearId && v.number !== null).map((v) => v.number!);
-        if (numbers.length && (await tx.voucher.count({ where: { fundId: c.fundId, fiscalYearId: c.fiscalYearId, number: { not: null } } }))) throw Conflict('BIN_NUMBERS_TAKEN');
-      }
+
+      const renumbered: { id: string; from: number; to: number }[] = [];
+      if (ids || batch.partial) await this.renumber(tx, vouchers, renumbered);
+      else await this.keepNumbers(tx, vouchers, snap.counters);
+
       await tx.voucher.createMany({ data: fromPlain('Voucher', vouchers.map(({ lines: _l, payees: _p, attachments: _a, ...v }) => v)) });
       await tx.voucherLine.createMany({ data: fromPlain('VoucherLine', vouchers.flatMap((v) => v.lines)) });
       await tx.voucherPayee.createMany({ data: fromPlain('VoucherPayee', vouchers.flatMap((v) => v.payees)) });
       await tx.attachment.createMany({ data: fromPlain('Attachment', vouchers.flatMap((v) => v.attachments)) });
-      for (const c of counters) {
-        const key = { fundId: c.fundId, fiscalYearId: c.fiscalYearId };
-        const now = await tx.voucherCounter.findUnique({ where: { fundId_fiscalYearId: key } });
-        const nextNumber = Math.max(c.nextNumber, now?.nextNumber ?? 1);
-        await tx.voucherCounter.upsert({ where: { fundId_fiscalYearId: key }, create: { ...key, nextNumber }, update: { nextNumber } });
-      }
-      await tx.recycleBatch.delete({ where: { id } });
-      await this.audit.record(tx, a, 'RESTORE_VOUCHERS', 'RecycleBin', id, undefined, { count: vouchers.length, ids: vouchers.map((v) => v.id) });
-      return { count: vouchers.length };
+      if (rest.length) await tx.recycleBatch.update({ where: { id }, data: { partial: true, voucherCount: rest.length, refIds: refs(rest), data: { vouchers: rest, counters: snap.counters } as unknown as Prisma.InputJsonValue } });
+      else await tx.recycleBatch.delete({ where: { id } });
+      await this.audit.record(tx, a, 'RESTORE_VOUCHERS', 'RecycleBin', id, undefined, { count: vouchers.length, ids: vouchers.map((v) => v.id), left: rest.length, renumbered });
+      return { count: vouchers.length, left: rest.length };
     }, LONG);
+  }
+
+  private async keepNumbers(tx: Tx, vouchers: Snapshot['vouchers'], counters: Snapshot['counters']) {
+    for (const c of counters) {
+      const key = { fundId: c.fundId, fiscalYearId: c.fiscalYearId };
+      const numbered = vouchers.some((v) => v.fundId === c.fundId && v.fiscalYearId === c.fiscalYearId && v.number !== null);
+      if (numbered && (await tx.voucher.count({ where: { ...key, number: { not: null } } }))) throw Conflict('BIN_NUMBERS_TAKEN');
+      const now = await tx.voucherCounter.findUnique({ where: { fundId_fiscalYearId: key } });
+      const nextNumber = Math.max(c.nextNumber, now?.nextNumber ?? 1);
+      await tx.voucherCounter.upsert({ where: { fundId_fiscalYearId: key }, create: { ...key, nextNumber }, update: { nextNumber } });
+    }
+  }
+
+  /** Next free numbers, in the old order. The automatic text of a tax deposit names its payment's number, so it follows. */
+  private async renumber(tx: Tx, vouchers: Snapshot['vouchers'], log: { id: string; from: number; to: number }[]) {
+    const next = new Map<string, number>();
+    const sorted = vouchers.filter((v) => v.number !== null).sort((x, y) => x.number! - y.number!);
+    for (const v of sorted) {
+      const key = { fundId: v.fundId, fiscalYearId: v.fiscalYearId };
+      const k = v.fundId + v.fiscalYearId;
+      const n = next.get(k) ?? (await tx.voucherCounter.findUnique({ where: { fundId_fiscalYearId: key } }))?.nextNumber ?? 1;
+      next.set(k, n + 1);
+      if (n !== v.number) log.push({ id: v.id, from: v.number!, to: n });
+      const said = (x: number) => `कर जम्मा (गो.भौ.नं. ${toDevanagariDigits(String(x))} को कर कट्टी)`;
+      for (const d of vouchers) if (d.mode === 'TAX_DEPOSIT' && d.narration === said(v.number!) && v.payees.some((p) => p.depositVoucherId === d.id)) d.newNarration = said(n);
+      v.newNumber = n;
+      await tx.voucherCounter.upsert({ where: { fundId_fiscalYearId: key }, create: { ...key, nextNumber: n + 1 }, update: { nextNumber: n + 1 } });
+    }
+    for (const v of vouchers) {
+      if (v.newNumber) v.number = v.newNumber;
+      if (v.newNarration) v.narration = v.newNarration;
+      delete v.newNumber;
+      delete v.newNarration;
+    }
   }
 
   /** The lock finalising takes, so no voucher gets a number while the books are being emptied or refilled. */

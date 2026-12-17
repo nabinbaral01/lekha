@@ -540,6 +540,42 @@ test('start afresh: vouchers go to the recycle bin, budgets stay, and a restore 
   expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
 });
 
+test('recycle bin: chosen vouchers come back with the next free numbers, a payment always with its tax deposit', async () => {
+  const before = await prisma.voucher.findMany({ include: { payees: true, lines: true } });
+  const bin = (await as('admin').post('/recycle-bin', { password: 'Admin12345' })).body.id;
+  const left = before.length;
+  const deposit = before.find((v) => v.mode === 'TAX_DEPOSIT' && v.status === 'APPROVED' && v.narration.startsWith('कर जम्मा (गो.भौ.नं.'))!;
+  const paid = before.filter((v) => v.payees.some((p) => p.depositVoucherId === deposit.id));
+  expect(paid).toHaveLength(1);
+  const income = before.find((v) => v.mode === 'RECEIPT' && v.status === 'APPROVED' && v.id !== paid[0].id)!;
+
+  expect((await as('lekha').post(`/recycle-bin/${bin}/restore`, { ids: [income.id] })).status).toBe(403);
+  // Only the payment is chosen: its deposit comes along, numbered 1 and 2, and names the new number.
+  const r = await as('admin').post(`/recycle-bin/${bin}/restore`, { ids: [paid[0].id] });
+  expect(r.body).toEqual({ count: 2, left: left - 2 });
+  const now = async (id: string) => prisma.voucher.findUniqueOrThrow({ where: { id }, include: { lines: true, payees: true } });
+  expect(await now(paid[0].id)).toMatchObject({ number: 1, totalAmount: paid[0].totalAmount, dateBs: paid[0].dateBs, status: 'APPROVED' });
+  expect(await now(deposit.id)).toMatchObject({ number: 2, narration: 'कर जम्मा (गो.भौ.नं. १ को कर कट्टी)' });
+  expect((await now(paid[0].id)).payees[0].depositVoucherId).toBe(deposit.id);
+  expect((await now(paid[0].id)).lines).toHaveLength(paid[0].lines.length);
+  expect(await prisma.voucher.count()).toBe(2);
+  expect((await as('admin').post(`/recycle-bin/${bin}/restore`, { ids: [paid[0].id] })).status).toBe(409); // not twice
+
+  expect((await as('admin').post(`/recycle-bin/${bin}/restore`, { ids: [income.id] })).body.count).toBe(1);
+  // The rest: nothing lost, and every fund's numbers run without a gap.
+  expect((await as('admin').post(`/recycle-bin/${bin}/restore`)).body).toEqual({ count: left - 3, left: 0 });
+  const after = await prisma.voucher.findMany({ include: { payees: true, lines: true } });
+  expect(after.map((v) => v.id).sort()).toEqual(before.map((v) => v.id).sort());
+  const total = (vs: typeof after) => vs.flatMap((v) => v.lines).reduce((s, l) => s + l.amount, 0n);
+  expect(total(after)).toBe(total(before));
+  const series = new Map<string, number[]>();
+  for (const v of after) if (v.number !== null) series.set(v.fundId + v.fiscalYearId, [...(series.get(v.fundId + v.fiscalYearId) ?? []), v.number]);
+  for (const s of series.values()) expect(s.sort((x, y) => x - y)).toEqual(s.map((_, i) => i + 1));
+  for (const c of await prisma.voucherCounter.findMany()) expect(c.nextNumber).toBe((series.get(c.fundId + c.fiscalYearId)?.length ?? 0) + 1);
+  expect((await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body.balanced).toBe(true);
+  expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
+});
+
 // Last on purpose: it leaves the shared bank account below zero.
 test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
   const amount = '999999999';
