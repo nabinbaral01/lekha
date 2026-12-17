@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma.service';
 import type { Actor } from '../common/actor';
 import { NotFound } from '../common/errors';
 import { adDate } from '../master/fiscal';
-import { allocations, netByAccount, openings } from '../vouchers/ledger';
+import { allocations, netByAccount, openings, voucherHeads } from '../vouchers/ledger';
 
 type Cols = CashBookColumns;
 const zero = (): Cols => ({ cashDr: 0n, cashCr: 0n, bankDr: 0n, bankCr: 0n, budgetExpense: 0n, advanceGiven: 0n, advanceSettled: 0n, miscDr: 0n, miscCr: 0n });
@@ -54,6 +54,7 @@ export class ReportsService {
       orderBy: [{ dateAd: 'asc' }, { fundId: 'asc' }, { number: 'asc' }],
     });
 
+    const heads = await voucherHeads(this.prisma, vouchers);
     const months: { y: number; m: number; rows: unknown[]; totals: Cols; closing: { cash: bigint; bank: bigint } }[] = [];
     const grand = zero();
     for (const v of vouchers) {
@@ -63,7 +64,7 @@ export class ReportsService {
       const { y, m } = parseBs(v.dateBs);
       let month = months[months.length - 1];
       if (!month || month.y !== y || month.m !== m) months.push((month = { y, m, rows: [], totals: zero(), closing: { cash, bank } }));
-      month.rows.push({ voucherId: v.id, number: v.number, dateBs: v.dateBs, narration: v.narration, chequeNo: v.eftRef, fund: v.fund, ...c, cashBalance: cash, bankBalance: bank });
+      month.rows.push({ voucherId: v.id, number: v.number, dateBs: v.dateBs, heads: heads.get(v.id) ?? [], narration: v.narration, chequeNo: v.eftRef, fund: v.fund, ...c, cashBalance: cash, bankBalance: bank });
       add(month.totals, c);
       add(grand, c);
       month.closing = { cash, bank };
@@ -216,13 +217,14 @@ export class ReportsService {
           dateAd: { ...(fromAd ? { gte: fromAd } : {}), ...(toAd ? { lte: toAd } : {}) },
         },
       },
-      include: { voucher: { select: { id: true, number: true, dateBs: true, narration: true, type: true, fund: { select: { source: true, nature: true } } } } },
+      include: { voucher: { select: { id: true, number: true, dateBs: true, narration: true, type: true, fund: { select: { source: true, nature: true } }, lines: { select: { accountId: true, accountKind: true } } } } },
       orderBy: [{ voucher: { dateAd: 'asc' } }, { voucher: { number: 'asc' } }, { lineNo: 'asc' }],
     });
     const ids = new Set(lines.map((l) => l.accountId));
     for (const [id, amt] of open) if (amt !== 0n && (!accountId || id === accountId)) ids.add(id);
     const accounts = await this.accountsById(actor.orgId, ids);
 
+    const heads = await voucherHeads(this.prisma, [...new Map(lines.map((l) => [l.voucher.id, l.voucher])).values()]);
     const byAccount = new Map<string, typeof lines>();
     for (const l of lines) byAccount.set(l.accountId, [...(byAccount.get(l.accountId) ?? []), l]);
     let gDr = 0n;
@@ -239,7 +241,7 @@ export class ReportsService {
         cr += credit;
         bal += debit - credit;
         return {
-          lineId: l.id, voucherId: l.voucher.id, number: l.voucher.number, dateBs: l.voucher.dateBs, narration: l.voucher.narration,
+          lineId: l.id, voucherId: l.voucher.id, number: l.voucher.number, dateBs: l.voucher.dateBs, heads: heads.get(l.voucher.id) ?? [], narration: l.voucher.narration,
           voucherType: l.voucher.type, fund: l.voucher.fund, activityNo: l.activityNo, debit, credit, balance: bal,
         };
       });

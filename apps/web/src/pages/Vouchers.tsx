@@ -9,11 +9,13 @@ import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
 import { FundCrumb, useFund } from '../components/Layout';
 import { Form203, F203Data } from '../components/Form203';
+import { HeadNames, type HeadName } from '../components/HeadNames';
 import { Button, Card, Confirm, cx, Empty, ErrorBox, Input, PageTitle, Select, Spinner, StatusBadge } from '../components/ui';
 import { TaxDepositSection, useTaxDeposit, type TaxDepositChoice } from '../components/TaxDeposit';
 import { PrintFooter } from './Reports';
 
 interface ListItem {
+  heads: HeadName[];
   id: string;
   number: number | null;
   dateBs: string;
@@ -81,6 +83,7 @@ export function VoucherList() {
                 <tr>
                   <th className="px-3 py-2">{t('voucher.number')}</th>
                   <th className="px-3 py-2">{t('common.date')}</th>
+                  <th className="px-3 py-2">{t('voucher.heads')}</th>
                   <th className="px-3 py-2">{t('voucher.narration')}</th>
                   <th className="px-3 py-2">{t('entry.payee')}</th>
                   <th className="px-3 py-2">{t('common.type')}</th>
@@ -97,6 +100,7 @@ export function VoucherList() {
                       </Link>
                     </td>
                     <td className="px-3 py-2 tabular-nums">{digits(v.dateBs)}</td>
+                    <td className="min-w-[180px] max-w-[260px] px-3 py-2"><HeadNames heads={v.heads} /></td>
                     <td className="max-w-xs truncate px-3 py-2" title={v.narration}>
                       {v.narration}
                     </td>

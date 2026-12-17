@@ -460,6 +460,12 @@ test('कर जम्मा with the payment: two vouchers in a row, shown in t
   const book = (await as('admin').get(`/reports/cash-book/${fund}?fy=${fy}`)).body.months.flatMap((m: { rows: unknown[] }) => m.rows) as Record<string, string | number>[];
   const at = book.findIndex((r) => r.number === a.body.number);
   expect(book[at]).toMatchObject({ bankCr: '35548.00', budgetExpense: '36090.00', miscDr: '0.00', miscCr: '542.00' });
+  // Every row names its head: the expense head on the payment, the TDS account on the deposit.
+  const names = (r: unknown) => (r as { heads: { nameNe: string }[] }).heads.map((h) => h.nameNe);
+  expect(names(book[at])).toEqual(['कार्यालय संचालन']);
+  expect(names(book[at + 1])).toEqual(['अग्रिम कर कट्टी दायित्व']);
+  const listed = (await as('lekha').get(`/funds/${fund}/vouchers?fy=${fy}`)).body.items as { id: string }[];
+  expect(names(listed.find((x) => x.id === v.id))).toEqual(['कार्यालय संचालन']);
   expect(book[at + 1]).toMatchObject({ number: a.body.number + 1, bankCr: '542.00', budgetExpense: '0.00', miscDr: '542.00', miscCr: '0.00' });
 
   const cents = (x: string) => BigInt(x.replace('.', ''));

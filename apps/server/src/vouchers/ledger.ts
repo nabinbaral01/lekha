@@ -63,6 +63,30 @@ export async function openings(tx: Tx, fiscalYearId: string, fundId: string | nu
   return new Map(rows.map((r) => [r.accountId, r._sum.amount ?? 0n]));
 }
 
+export interface HeadName {
+  code: string;
+  activityNo: string;
+  nameNe: string;
+  nameEn: string;
+}
+
+/**
+ * What each voucher is for, to show beside its description: its expense heads; for income its income head;
+ * otherwise the account that is neither bank nor cash (TDS on a tax deposit, advance...). Keyed by voucher id.
+ */
+export async function voucherHeads(tx: Tx, vouchers: { id: string; lines: { accountId: string; accountKind: string }[] }[]): Promise<Map<string, HeadName[]>> {
+  const ids = new Map<string, string[]>();
+  for (const v of vouchers) {
+    const of = (want: (kind: string) => boolean) => [...new Set(v.lines.filter((l) => want(l.accountKind)).map((l) => l.accountId))];
+    const expense = of((k) => k === 'EXPENSE');
+    const income = of((k) => k === 'REVENUE');
+    ids.set(v.id, expense.length ? expense : income.length ? income : of((k) => k !== 'BANK' && k !== 'CASH'));
+  }
+  const accounts = await tx.ledgerAccount.findMany({ where: { id: { in: [...new Set([...ids.values()].flat())] } }, select: { id: true, code: true, activityNo: true, nameNe: true, nameEn: true } });
+  const byId = new Map(accounts.map(({ id, ...a }) => [id, a]));
+  return new Map([...ids].map(([id, list]) => [id, list.flatMap((x) => byId.get(x) ?? [])]));
+}
+
 /** Current balance of one account across ALL funds (the bank account is shared). */
 export async function accountBalance(tx: Tx, fiscalYearId: string, accountId: string): Promise<bigint> {
   const open = (await openings(tx, fiscalYearId, null)).get(accountId) ?? 0n;

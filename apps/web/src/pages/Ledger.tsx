@@ -9,13 +9,14 @@ import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
 import type { Money } from '../lib/types';
 import { Breadcrumb, FundCrumb, useFund } from '../components/Layout';
+import { HeadNames, type HeadName } from '../components/HeadNames';
 import { Button, Card, cx, Empty, ErrorBox, Field, PageTitle, Select, Spinner } from '../components/ui';
 import { logPrint, PrintFooter, RangeFilter, range, ReportHeader } from './Reports';
 
 interface LedgerAccount { id: string; kind: string; code: string; activityNo: string; nameNe: string; nameEn: string }
 type FundRef = { source: string; nature: string };
 interface LedgerEntry {
-  lineId: string; voucherId: string; number: number; dateBs: string; narration: string; voucherType: string; fund: FundRef;
+  lineId: string; voucherId: string; number: number; dateBs: string; heads: HeadName[]; narration: string; voucherType: string; fund: FundRef;
   activityNo: string; debit: Money; credit: Money; balance: Money;
 }
 interface LedgerData {
@@ -102,11 +103,12 @@ export function GeneralLedgerView({ fundId, title, crumb }: { fundId?: string; t
                 <h3 className="mb-1 font-semibold">
                   <AccountLabel a={l.account} />
                 </h3>
-                <table className="form-table min-w-[900px]">
+                <table className="form-table min-w-[1060px]">
                   <thead>
                     <tr>
                       <th className="w-28">{t('common.date')}</th>
                       <th className="w-24">{t('voucher.number')}</th>
+                      <th className="min-w-[180px]">{t('voucher.heads')}</th>
                       <th className="min-w-[260px]">{t('cashBook.desc')}</th>
                       <th className="w-36">{t('cashBook.debit')}</th>
                       <th className="w-36">{t('cashBook.credit')}</th>
@@ -115,6 +117,7 @@ export function GeneralLedgerView({ fundId, title, crumb }: { fundId?: string; t
                   </thead>
                   <tbody>
                     <tr className="font-semibold">
+                      <td />
                       <td />
                       <td />
                       <td>{t('cashBook.opening')}</td>
@@ -131,6 +134,7 @@ export function GeneralLedgerView({ fundId, title, crumb }: { fundId?: string; t
                           </Link>
                           {!fundId && <span className="block text-[10px] text-subtle">{t(`nav.${e.fund.source}`)}/{t(`nav.${e.fund.nature}`).split(' ')[0]}</span>}
                         </td>
+                        <td><HeadNames heads={e.heads} /></td>
                         <td>{e.narration}</td>
                         <td className="num">{z(e.debit)}</td>
                         <td className="num">{z(e.credit)}</td>
@@ -140,7 +144,7 @@ export function GeneralLedgerView({ fundId, title, crumb }: { fundId?: string; t
                   </tbody>
                   <tfoot>
                     <tr className="total-row">
-                      <td colSpan={3}>{t('common.total')}</td>
+                      <td colSpan={4}>{t('common.total')}</td>
                       <td className="num">{money(l.totals.debit)}</td>
                       <td className="num">{money(l.totals.credit)}</td>
                       <td className="num">{bal(l.closing)}</td>

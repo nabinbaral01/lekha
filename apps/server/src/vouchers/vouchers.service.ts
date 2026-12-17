@@ -8,7 +8,7 @@ import { PrismaService, Tx } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AppError, Conflict, Forbidden, NotFound } from '../common/errors';
 import type { Actor } from '../common/actor';
-import { accountBalance, allocations, expenseByStatus, netByAccount } from './ledger';
+import { accountBalance, allocations, expenseByStatus, netByAccount, voucherHeads } from './ledger';
 import { adDate, findFiscalYear, assertPeriodOpen } from '../master/fiscal';
 
 export interface SourceCols {
@@ -706,10 +706,11 @@ export class VouchersService {
         orderBy: [{ number: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
-        select: { id: true, number: true, dateBs: true, type: true, mode: true, status: true, narration: true, totalAmount: true, rejectComment: true, payees: { select: { name: true }, orderBy: { sn: 'asc' } } },
+        select: { id: true, number: true, dateBs: true, type: true, mode: true, status: true, narration: true, totalAmount: true, rejectComment: true, payees: { select: { name: true }, orderBy: { sn: 'asc' } }, lines: { select: { accountId: true, accountKind: true } } },
       }),
     ]);
-    return { total, page: q.page, pageSize: q.pageSize, items };
+    const heads = await voucherHeads(this.prisma, items);
+    return { total, page: q.page, pageSize: q.pageSize, items: items.map(({ lines: _lines, ...v }) => ({ ...v, heads: heads.get(v.id) ?? [] })) };
   }
 
   /** Per-head budget position for the entry screen (live remaining budget). */

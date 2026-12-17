@@ -40,7 +40,7 @@ const en: typeof ne = {
   },
   voucher: {
     form: 'MLEP Form No: 203', title: 'Journal Voucher', subtitle: '(Appropriation)', type: 'Voucher type', subHead: 'Budget sub-head no.', project: 'Project / programme name',
-    number: 'Voucher no.', eft: 'EFT reference no.', officeCode: 'Office code', drcr: 'Dr/Cr', code: 'Expense head no.', headName: 'Expense head name',
+    number: 'Voucher no.', eft: 'EFT reference no.', officeCode: 'Office code', drcr: 'Dr/Cr', code: 'Expense head no.', headName: 'Expense head name', heads: 'Expense / income head',
     activity: 'Activity no.', component: 'Component no.', folio: 'Ledger folio no.', source: 'Source', primary: 'Primary level', secondary: 'Secondary level',
     agency: 'Source agency', method: 'Payment method', debit: 'Debit Rs.', credit: 'Credit Rs.', words: 'Total amount in words', narration: 'Brief description of transaction',
     payeeTable: 'For payment purposes', sn: 'S.N.', payee: 'Payee name', pan: 'PAN', bank: 'Bank name & branch', account: 'Bank account no.',
