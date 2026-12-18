@@ -15,6 +15,7 @@ import { BankFields } from '../components/BankFields';
 import { PayeeForm } from '../components/PayeeForm';
 import { RemovePayee } from '../components/RemovePayee';
 import { RecycleBin } from '../components/RecycleBin';
+import { Renumber } from '../components/Renumber';
 import { Badge, Button, Card, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner } from '../components/ui';
 
 /** Runs an async save with busy/error state; refreshes cached data on success. */
@@ -64,7 +65,12 @@ export default function Admin() {
       {tab === 'subheads' && <SubHeadsTab />}
       {tab === 'budget' && <BudgetTab />}
       {tab === 'opening' && <OpeningTab />}
-      {tab === 'numbering' && <NumberingTab />}
+      {tab === 'numbering' && (
+        <div className="space-y-4">
+          <Renumber />
+          <NumberingTab />
+        </div>
+      )}
       {tab === 'periods' && <PeriodsTab />}
       {tab === 'users' && <UsersTab />}
       {tab === 'taxes' && <TaxTab />}

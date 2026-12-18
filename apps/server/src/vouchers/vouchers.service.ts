@@ -5,6 +5,7 @@ import {
   ValidationIssue, voucherTotals,
 } from '@pa/core';
 import { PrismaService, Tx } from '../prisma.service';
+import { depositNarration } from './numbering';
 import { AuditService } from '../audit/audit.service';
 import { AppError, Conflict, Forbidden, NotFound } from '../common/errors';
 import type { Actor } from '../common/actor';
@@ -462,7 +463,7 @@ export class VouchersService {
           rowIds,
           fiscalYearId: posted.fiscalYearId,
           bankAccountId: posted.lines.find((l) => l.accountKind === 'BANK' && l.side === 'CR')?.accountId, // the account the payment left from
-          narration: `कर जम्मा (गो.भौ.नं. ${toDevanagariDigits(String(posted.number))} को कर कट्टी)`,
+          narration: depositNarration(posted.number!),
         });
         const deposit = await this.post(tx, actor, draft.id, { allowNegative: opts.allowNegative });
         return { ...posted, taxDeposit: { id: deposit.id, number: deposit.number } };

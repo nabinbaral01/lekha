@@ -2,8 +2,9 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/commo
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { BS_MONTHS_NE, parseBs, toDecimalString, toDevanagariDigits } from '@pa/core';
+import { BS_MONTHS_NE, parseBs, toDecimalString } from '@pa/core';
 import { PrismaService, type Tx } from '../prisma.service';
+import { depositNarration } from '../vouchers/numbering';
 import { AuditService } from '../audit/audit.service';
 import { Actor, CurrentActor, Roles } from '../common/actor';
 import { parse } from '../common/zod';
@@ -156,8 +157,7 @@ export class RecycleController {
       const n = next.get(k) ?? (await tx.voucherCounter.findUnique({ where: { fundId_fiscalYearId: key } }))?.nextNumber ?? 1;
       next.set(k, n + 1);
       if (n !== v.number) log.push({ id: v.id, from: v.number!, to: n });
-      const said = (x: number) => `कर जम्मा (गो.भौ.नं. ${toDevanagariDigits(String(x))} को कर कट्टी)`;
-      for (const d of vouchers) if (d.mode === 'TAX_DEPOSIT' && d.narration === said(v.number!) && v.payees.some((p) => p.depositVoucherId === d.id)) d.newNarration = said(n);
+      for (const d of vouchers) if (d.mode === 'TAX_DEPOSIT' && d.narration === depositNarration(v.number!) && v.payees.some((p) => p.depositVoucherId === d.id)) d.newNarration = depositNarration(n);
       v.newNumber = n;
       await tx.voucherCounter.upsert({ where: { fundId_fiscalYearId: key }, create: { ...key, nextNumber: n + 1 }, update: { nextNumber: n + 1 } });
     }

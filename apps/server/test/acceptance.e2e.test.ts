@@ -506,7 +506,11 @@ test('removing a payee: never used is deleted, used is hidden, and the same PAN 
 });
 
 test('start afresh: vouchers go to the recycle bin, budgets stay, and a restore puts everything back', async () => {
-  const books = async () => JSON.stringify(await Promise.all([fund, capitalFund, grantRecurrent].map(async (f) => [(await as('admin').get(`/reports/cash-book/${f}?fy=${fy}`)).body, (await as('admin').get(`/funds/${f}/account-balances?fy=${fy}`)).body])));
+  const books = async () => {
+    const all = [];
+    for (const f of [fund, capitalFund, grantRecurrent]) for (const u of [`/reports/cash-book/${f}?fy=${fy}`, `/funds/${f}/account-balances?fy=${fy}`]) all.push((await as('admin').get(u)).body);
+    return JSON.stringify(all);
+  };
   const rows = async () => JSON.stringify(await Promise.all([prisma.voucher.findMany({ orderBy: { id: 'asc' } }), prisma.voucherLine.findMany({ orderBy: { id: 'asc' } }), prisma.voucherPayee.findMany({ orderBy: { id: 'asc' } }), prisma.voucherCounter.findMany({ orderBy: [{ fundId: 'asc' }, { fiscalYearId: 'asc' }] })]));
   const kept = async () => JSON.stringify(await Promise.all([prisma.budgetEntry.findMany({ orderBy: { id: 'asc' } }), prisma.openingBalance.findMany({ orderBy: { id: 'asc' } }), prisma.ledgerAccount.findMany({ orderBy: { id: 'asc' } })]));
   const [b0, r0, k0, n] = [await books(), await rows(), await kept(), await prisma.voucher.count()];
@@ -573,6 +577,42 @@ test('recycle bin: chosen vouchers come back with the next free numbers, a payme
   for (const s of series.values()) expect(s.sort((x, y) => x - y)).toEqual(s.map((_, i) => i + 1));
   for (const c of await prisma.voucherCounter.findMany()) expect(c.nextNumber).toBe((series.get(c.fundId + c.fiscalYearId)?.length ?? 0) + 1);
   expect((await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body.balanced).toBe(true);
+  expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
+});
+
+test('numbers can be put in date order: same numbers, no gap, tax deposits name the new number', async () => {
+  const url = `/funds/${fund}/renumber`;
+  const make = async (dateBs: string) => {
+    const v = (await as('lekha').post(`/funds/${fund}/vouchers`, { dateBs, narration: 'renumber', mode: 'PAYMENT', confirmDuplicate: true, payment: { expenseAccountId: head['कार्यालय संचालन'], payees: [{ payeeId: payee.firm, gross: '1000', vatIncluded: false, taxCode: 'NON_VAT_FIRM' }] } })).body;
+    return (await as('lekha').post(`/vouchers/${v.id}/approve`, { taxDeposit: { dateBs, eftRef: '' } })).body;
+  };
+  await make('2083.03.20');
+  const early = await make('2082.04.02'); // entered last, dated first
+  const all = () => prisma.voucher.findMany({ where: { fundId: fund, fiscalYearId: fy, number: { not: null } }, orderBy: [{ dateAd: 'asc' }, { number: 'asc' }] });
+  const before = await all();
+  const book = async () => (await as('admin').get(`/reports/cash-book/${fund}?fy=${fy}`)).body;
+  const closing = (await book()).closing;
+
+  expect((await as('lekha').get(`${url}?fy=${fy}`)).status).toBe(403);
+  const plan = (await as('admin').get(`${url}?fy=${fy}`)).body as { id: string; from: number; to: number }[];
+  const changes = plan.filter((r) => r.from !== r.to).map(({ id, to }) => ({ id, to }));
+  expect(changes.length).toBeGreaterThan(0);
+  expect((await as('admin').post(url, { fiscalYearId: fy, changes: changes.slice(1) })).body.code).toBe('VOUCHER_STALE');
+  expect((await all()).map((v) => v.number)).toEqual(before.map((v) => v.number));
+
+  expect((await as('admin').post(url, { fiscalYearId: fy, changes })).body.count).toBe(changes.length);
+  const after = await all();
+  expect(after.map((v) => v.id)).toEqual(before.map((v) => v.id)); // same-day order kept
+  expect(after.map((v) => v.number)).toEqual(before.map((v) => v.number!).sort((x, y) => x - y));
+  const [p, d] = [after.find((v) => v.id === early.id)!, after.find((v) => v.id === early.taxDeposit.id)!];
+  expect(d.number).toBe(p.number! + 1);
+  expect(d.narration).toBe(`कर जम्मा (गो.भौ.नं. ${String(p.number).replace(/\d/g, (x) => '०१२३४५६७८९'[+x])} को कर कट्टी)`);
+  const b = await book();
+  expect(b.closing).toEqual(closing);
+  const shown = b.months.flatMap((m: { rows: { number: number }[] }) => m.rows).map((r: { number: number }) => r.number);
+  expect(shown).toEqual([...shown].sort((x, y) => x - y));
+  const next = await make('2083.03.21');
+  expect(next.number).toBe(Math.max(...after.map((v) => v.number!)) + 1);
   expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
 });
 
