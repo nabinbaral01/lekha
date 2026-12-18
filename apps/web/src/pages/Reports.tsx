@@ -2,7 +2,7 @@ import { ReactNode, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Printer, Receipt } from 'lucide-react';
+import { AlertTriangle, Pencil, Printer, Receipt } from 'lucide-react';
 import { BS_MONTHS_EN, BS_MONTHS_NE, diffBsDays, parseAmount, todayBs } from '@pa/core';
 import { api, post } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -147,7 +147,8 @@ function BalanceCheck({ totals: c }: { totals: Cols }) {
 /** बैंक नगदी किताब — same columns as the office's book. fundId undefined = consolidated (all funds). */
 export function CashBookView({ fundId, title, crumb }: { fundId?: string; title: ReactNode; crumb: ReactNode }) {
   const { t } = useTranslation();
-  const { fy } = useSession();
+  const { fy, meta, can } = useSession();
+  const canCorrect = can.admin && !!meta?.org.editFinalised;
   const { money, digits, lang } = useFmt();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -233,6 +234,11 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
                         <Link className="text-primary hover:underline print:text-inherit" to={`/f/${r.fund.source.toLowerCase()}/${r.fund.nature.toLowerCase()}/vouchers/${r.voucherId}`}>
                           {digits(r.number)}
                         </Link>
+                        {canCorrect && (
+                          <Link className="no-print ml-2 inline-block align-middle text-subtle hover:text-primary" title={t('correct.title')} aria-label={`${t('correct.title')} ${digits(r.number)}`} to={`/f/${r.fund.source.toLowerCase()}/${r.fund.nature.toLowerCase()}/vouchers/${r.voucherId}/correct`}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Link>
+                        )}
                         {!fundId && <span className="block text-[10px] text-subtle">{t(`nav.${r.fund.source}`)}/{t(`nav.${r.fund.nature}`).split(' ')[0]}</span>}
                       </td>
                       {/* The office wants the head, not the description; the description stays on the voucher (and on hover). */}
