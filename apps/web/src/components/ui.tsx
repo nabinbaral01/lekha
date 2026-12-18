@@ -262,7 +262,7 @@ export function Combobox<T>({
             </div>
           ))}
           {!list.length && <div className="px-3 py-2 text-sm text-subtle">—</div>}
-          {footer}
+          {footer && <div onClick={() => setOpen(false)}>{footer}</div>}
         </div>
       )}
     </div>

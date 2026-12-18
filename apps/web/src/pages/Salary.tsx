@@ -9,7 +9,7 @@ import { useFmt } from '../lib/prefs';
 import type { Money } from '../lib/types';
 import { Breadcrumb } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
-import { Badge, Button, Card, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner, Textarea } from '../components/ui';
+import { Badge, Button, Card, Combobox, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner, Textarea } from '../components/ui';
 import { PrintFooter, ReportHeader } from './Reports';
 
 interface Category { id: string; name: string }
@@ -555,6 +555,8 @@ function WorkerForm({ categories, initial, category, onClose }: { categories: Ca
   const s = useChange();
   const [f, setF] = useState({ ...blank, categoryId: category || categories[0]?.id || NEW, ...(initial ?? {}) });
   const [fresh, setFresh] = useState('');
+  const d = useChange();
+  const [removing, setRemoving] = useState<Category | null>(null);
   const text = (k: 'name' | 'post' | 'phone' | 'address' | 'bankName' | 'accountNo', label: string) => (
     <Field required={k === 'name'} label={label}>
       <Input autoFocus={k === 'name'} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
@@ -574,18 +576,25 @@ function WorkerForm({ categories, initial, category, onClose }: { categories: Ca
     if (ok) onClose();
   };
   return (
-    <Modal open onClose={onClose} title={initial ? t('common.edit') : t('salary.addWorker')}>
+    <>
+    <Modal open onClose={() => !removing && onClose()} title={initial ? t('common.edit') : t('salary.addWorker')}>
       <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
         {text('name', t('common.name'))}
         <Field required label={t('salary.category')}>
-          <Select value={f.categoryId} onChange={(e) => setF({ ...f, categoryId: e.target.value })}>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-            <option value={NEW}>+ {t('salary.addCategory')}</option>
-          </Select>
+          <Combobox
+            items={categories}
+            value={f.categoryId}
+            onChange={(categoryId) => setF({ ...f, categoryId })}
+            getKey={(c) => c.id}
+            getLabel={(c) => c.name}
+            placeholder={`+ ${t('salary.addCategory')}`}
+            onRemove={(c) => (d.clear(), setRemoving(c))}
+            footer={
+              <button type="button" onClick={() => setF({ ...f, categoryId: NEW })} className="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-sm font-medium text-primary hover:bg-primary-soft">
+                <Plus className="h-4 w-4" /> {t('salary.addCategory')}
+              </button>
+            }
+          />
         </Field>
         {f.categoryId === NEW && (
           <Field required label={t('salary.categoryName')} hint={t('salary.categoryHint')} className="sm:col-span-2">
@@ -615,6 +624,17 @@ function WorkerForm({ categories, initial, category, onClose }: { categories: Ca
         <FormButtons busy={s.busy} disabled={!f.name.trim() || !f.monthly.trim() || (f.categoryId === NEW && !fresh.trim())} onClose={onClose} />
       </form>
     </Modal>
+    <Confirm
+      open={!!removing} title={t('common.remove')} message={removing && t('salary.removeCategory', { name: removing.name })} busy={d.busy} error={d.err} tone="danger"
+      onCancel={() => setRemoving(null)}
+      onConfirm={async () => {
+        const gone = removing!.id;
+        if (!(await d.run(() => del(`/salary/categories/${gone}`)))) return;
+        setF((x) => (x.categoryId === gone ? { ...x, categoryId: categories.find((c) => c.id !== gone)?.id ?? NEW } : x));
+        setRemoving(null);
+      }}
+    />
+    </>
   );
 }
 
