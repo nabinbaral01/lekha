@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Actor, AllowAuditorWrite, CurrentActor, Roles } from '../common/actor';
 import { parse, zAmount, zBsDate, zPositiveAmount } from '../common/zod';
 import { VouchersService, VoucherInput } from './vouchers.service';
+import { CorrectionService, DepositInput } from './correction.service';
 import { PrismaService } from '../prisma.service';
 import { AuditService } from '../audit/audit.service';
 
@@ -72,11 +73,13 @@ const voucherSchema = z.object({
 });
 
 const versionSchema = z.object({ version: z.number().int().optional(), budgetOverrideReason: z.string().max(500).optional(), allowNegative: z.boolean().optional(), taxDeposit: z.object({ dateBs: zBsDate, eftRef: str(100) }).optional() });
+const depositSchema = z.object({ mode: z.literal('TAX_DEPOSIT'), dateBs: zBsDate, eftRef: str(100), narration: z.string().trim().min(1, 'E_NARRATION_REQUIRED').max(2000) });
+const correctionSchema = z.object({ reason: z.string().trim().min(5).max(1000), password: z.string().min(1).max(200), version: z.number().int(), allowNegative: z.boolean().optional(), allowOverBudget: z.boolean().optional() });
 const fyQuery = z.object({ fy: z.string().uuid() });
 
 @Controller()
 export class VouchersController {
-  constructor(private readonly svc: VouchersService, private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly svc: VouchersService, private readonly corrections: CorrectionService, private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
   @Get('funds/:fundId/vouchers')
   list(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Query() q: unknown) {
@@ -138,6 +141,26 @@ export class VouchersController {
   update(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const { version } = parse(versionSchema, body);
     return this.svc.update(a, id, parse(voucherSchema, body) as VoucherInput, version);
+  }
+
+  /** Correct a finalised voucher (if the office allows it): it keeps its number, and the change is kept as a revision. */
+  @Roles('SUPER_ADMIN')
+  @Put('vouchers/:id/correct')
+  correct(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const opts = parse(correctionSchema, body);
+    const deposit = (body as { mode?: string }).mode === 'TAX_DEPOSIT';
+    return this.corrections.correct(a, id, deposit ? (parse(depositSchema, body) as DepositInput) : (parse(voucherSchema, body) as VoucherInput), opts);
+  }
+
+  @Get('vouchers/:id/revisions')
+  revisions(@CurrentActor() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
+    return this.corrections.revisions(a, { voucherId: id });
+  }
+
+  @Roles('SUPER_ADMIN', 'AUDITOR')
+  @Get('voucher-revisions')
+  allRevisions(@CurrentActor() a: Actor, @Query() q: unknown) {
+    return this.corrections.revisions(a, { fiscalYearId: parse(fyQuery, q).fy });
   }
 
   @Roles('SUPER_ADMIN', 'ACCOUNTANT')

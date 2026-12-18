@@ -45,7 +45,7 @@ export class MasterController {
       z.object({
         nameNe: str().min(1), nameEn: str().min(1), govLevelNe: str(), govLevelEn: str(), ministryNe: str(), ministryEn: str(), officeCode: str(50),
         addressNe: str(), addressEn: str(), districtNe: str(100), districtEn: str(100), pan: str(9),
-        tdsRounding: z.enum(['UP_RUPEE', 'NEAREST_RUPEE', 'DOWN_RUPEE', 'PAISA']), vatRateBp: z.number().int().min(0).max(5000),
+        tdsRounding: z.enum(['UP_RUPEE', 'NEAREST_RUPEE', 'DOWN_RUPEE', 'PAISA']), vatRateBp: z.number().int().min(0).max(5000), editFinalised: z.boolean(),
         sessionIdleMinutes: z.number().int().min(5).max(480), accountsHeadName: str(), accountsHeadPost: str(), officeHeadName: str(), officeHeadPost: str(),
       }).partial(),
       body,

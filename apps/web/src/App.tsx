@@ -4,6 +4,7 @@ import { AppShell, FundLayout } from './components/Layout';
 import { Spinner } from './components/ui';
 import { Home, Login, SourcePage } from './pages/Home';
 import VoucherEntry from './pages/VoucherEntry';
+import CorrectVoucher from './pages/CorrectVoucher';
 import { VoucherList, VoucherView } from './pages/Vouchers';
 import { BudgetStatement, CashBook, ConsolidatedCashBook, FundDashboard, NextPhase, TdsPage } from './pages/Reports';
 import Admin, { AuditPage } from './pages/Admin';
@@ -24,6 +25,7 @@ export default function App() {
           <Route index element={<FundDashboard />} />
           {can.write && <Route path="vouchers/new" element={<VoucherEntry />} />}
           {can.write && <Route path="vouchers/:id/edit" element={<VoucherEntry />} />}
+          {can.admin && <Route path="vouchers/:id/correct" element={<CorrectVoucher />} />}
           <Route path="vouchers" element={<VoucherList />} />
           <Route path="vouchers/:id" element={<VoucherView />} />
           <Route path="cash-book" element={<CashBook />} />

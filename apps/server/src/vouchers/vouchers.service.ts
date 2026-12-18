@@ -314,7 +314,7 @@ export class VouchersService {
     return out;
   }
 
-  private async assertBudget(tx: Tx, v: Parameters<VouchersService['budgetShortfalls']>[1], actor: Actor, overrideReason?: string | null) {
+  async assertBudget(tx: Tx, v: Parameters<VouchersService['budgetShortfalls']>[1], actor: Actor, overrideReason?: string | null) {
     const short = await this.budgetShortfalls(tx, v);
     if (!short.length) return null;
     if (actor.role === 'SUPER_ADMIN' && overrideReason && overrideReason.trim().length >= 5) return overrideReason.trim();

@@ -11,7 +11,7 @@ export interface FiscalYear { id: string; code: string; startBs: string; endBs: 
 export interface TaxRule { id: string; code: string; nameNe: string; nameEn: string; rateBp: number; excludeVat: boolean; effectiveFromBs: string; active: boolean }
 export interface Org {
   id: string; nameNe: string; nameEn: string; govLevelNe: string; govLevelEn: string; ministryNe: string; ministryEn: string; officeCode: string;
-  addressNe: string; addressEn: string; districtNe: string; districtEn: string; pan: string; tdsRounding: string; vatRateBp: number; sessionIdleMinutes: number;
+  addressNe: string; addressEn: string; districtNe: string; districtEn: string; pan: string; tdsRounding: string; vatRateBp: number; editFinalised: boolean; sessionIdleMinutes: number;
   accountsHeadName: string; accountsHeadPost: string; officeHeadName: string; officeHeadPost: string;
   logo?: string | null; // data:image/... URL
 }

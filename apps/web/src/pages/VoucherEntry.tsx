@@ -12,6 +12,7 @@ import { FundCrumb, useFund } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { Form203, F203Data } from '../components/Form203';
 import { PayeeForm } from '../components/PayeeForm';
+import { CorrectDialog } from '../components/CorrectDialog';
 import { RemovePayee } from '../components/RemovePayee';
 import { TaxDepositSection, useTaxDeposit } from '../components/TaxDeposit';
 import { Badge, Button, Card, Combobox, cx, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner, Textarea } from '../components/ui';
@@ -85,6 +86,7 @@ export default function VoucherEntry() {
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<F203Data | null>(null);
   const [newPayeeFor, setNewPayeeFor] = useState<number | null>(null);
+  const [correctOpen, setCorrectOpen] = useState(false);
 
   const heads = useQuery({ queryKey: ['budget-position', fund.id, fy?.id], queryFn: () => api<BudgetHead[]>(`/funds/${fund.id}/budget-position?fy=${fy!.id}`), enabled: !!fy });
   const payees = useQuery({ queryKey: ['payees'], queryFn: () => api<Payee[]>('/payees?all=true') });
@@ -106,7 +108,7 @@ export default function VoucherEntry() {
     if (v.mode === 'PAYMENT') {
       setMode('PAYMENT');
       const exp = v.lines.find((l: { accountKind: string }) => l.accountKind === 'EXPENSE');
-      setPay({ expenseAccountId: exp?.accountId ?? null, paymentMethod: 'EFT', activityNo: exp?.activityNo ?? '', componentNo: exp?.componentNo ?? '', src1Agency: exp?.src1Agency ?? '', src1Method: exp?.src1Method ?? '', src2Agency: exp?.src2Agency ?? '', src2Method: exp?.src2Method ?? '' });
+      setPay({ expenseAccountId: exp?.accountId ?? null, paymentMethod: v.payees.every((p: { accountNo: string }) => p.accountNo) ? 'EFT' : 'CHEQUE', activityNo: exp?.activityNo ?? '', componentNo: exp?.componentNo ?? '', src1Agency: exp?.src1Agency ?? '', src1Method: exp?.src1Method ?? '', src2Agency: exp?.src2Agency ?? '', src2Method: exp?.src2Method ?? '' });
       setRows(
         v.payees.map((p: { payeeId: string; billNo: string; billDateBs: string; gross: string; vatIncluded: boolean; taxCode: string; tds: string; tdsOverrideReason: string | null }) => ({
           payeeId: p.payeeId, billNo: p.billNo, billDateBs: p.billDateBs, gross: p.gross, vatIncluded: p.vatIncluded, taxCode: p.taxCode ?? 'NON_VAT_FIRM',
@@ -159,7 +161,10 @@ export default function VoucherEntry() {
   const ownHeads = !!heads.data?.some((x) => x.source === fund.source);
   const hasBudget = !!heads.data?.some((x) => parseAmount(x.allocated) !== 0n);
   const narrowed = ownHeads || hasBudget;
-  const remainingAfter = head ? parseAmount(head.remaining) - totals.gross : null;
+  // Correcting a finalised voucher (reached through CorrectVoucher): its own amount is already counted as spent.
+  const correcting = existing.data?.status === 'APPROVED' && !!meta?.org.editFinalised;
+  const alreadySpent = correcting ? (existing.data.lines as { accountKind: string; accountId: string; amount: string }[]).filter((l) => l.accountKind === 'EXPENSE' && l.accountId === pay.expenseAccountId).reduce((s, l) => s + parseAmount(l.amount), 0n) : 0n;
+  const remainingAfter = head ? parseAmount(head.remaining) + alreadySpent - totals.gross : null;
 
   const payeeById = (pid: string | null) => payees.data?.find((p) => p.id === pid);
   const pickPayee = (i: number, pid: string, fresh?: Payee) => {
@@ -234,7 +239,7 @@ export default function VoucherEntry() {
   const act = (k: 'preview' | 'save' | 'submit') => (setLastAction(k), run(k));
 
   if (!meta || !fy || heads.isLoading || (id && existing.isLoading)) return <Spinner />;
-  if (existing.data && existing.data.status !== 'DRAFT') return <ErrorBox error={new ApiError(409, 'VOUCHER_NOT_DRAFT')} />;
+  if (existing.data && existing.data.status !== 'DRAFT' && !correcting) return <ErrorBox error={new ApiError(409, 'VOUCHER_NOT_DRAFT')} />;
   const headLabel = (x: BudgetHead) => `${x.code}${x.activityNo ? `/${x.activityNo}` : ''} · ${name(x)}`;
   const accLabel = (a: Account) => `${a.code}${a.activityNo ? `/${a.activityNo}` : ''} · ${name(a)}`;
   // Only accounts this fund may use; heads with a budget first, then bank, cash and the rest, then heads without one.
@@ -267,7 +272,7 @@ export default function VoucherEntry() {
     <div>
       <FundCrumb page={t('nav.voucherEntry')} />
       <PageTitle actions={<Badge tone="primary">{t('voucher.form')}</Badge>}>
-        {t('nav.voucherEntry')} — {name(fund)}
+        {correcting ? `${t('correct.title')} — ${t('voucher.number')} ${digits(existing.data.number)}` : t('nav.voucherEntry')} — {name(fund)}
       </PageTitle>
       <p className="no-print -mt-2 mb-3 text-sm text-subtle">
         <span className="text-danger">*</span> {t('common.requiredHint')}
@@ -495,7 +500,7 @@ export default function VoucherEntry() {
 
             {h.type === 'NORMAL' && (
               <Card className="p-4">
-                <TaxDepositSection value={deposit.value} onChange={deposit.change} tds={totals.tds} paymentDate={h.dateBs} />
+                {correcting ? <p className="text-sm text-subtle">{t('correct.taxHelp')}</p> : <TaxDepositSection value={deposit.value} onChange={deposit.change} tds={totals.tds} paymentDate={h.dateBs} />}
               </Card>
             )}
 
@@ -609,18 +614,27 @@ export default function VoucherEntry() {
           <Button type="button" variant="secondary" busy={busy === 'preview'} onClick={() => act('preview')}>
             <Eye className="h-4 w-4" /> {t('common.preview')}
           </Button>
-          <Button type="button" variant="secondary" busy={busy === 'save'} onClick={() => act('save')}>
-            <Save className="h-4 w-4" /> {t('common.saveDraft')}
-          </Button>
-          <Button type="button" busy={busy === 'submit'} onClick={() => act('submit')}>
-            <CheckCircle2 className="h-4 w-4" /> {t('common.saveFinal')}
-          </Button>
+          {correcting ? (
+            <Button type="button" onClick={() => setCorrectOpen(true)}>
+              <Save className="h-4 w-4" /> {t('correct.save')}
+            </Button>
+          ) : (
+            <>
+              <Button type="button" variant="secondary" busy={busy === 'save'} onClick={() => act('save')}>
+                <Save className="h-4 w-4" /> {t('common.saveDraft')}
+              </Button>
+              <Button type="button" busy={busy === 'submit'} onClick={() => act('submit')}>
+                <CheckCircle2 className="h-4 w-4" /> {t('common.saveFinal')}
+              </Button>
+            </>
+          )}
         </div>
       </form>
 
       <Modal open={!!preview} onClose={() => setPreview(null)} title={t('entry.previewTitle')} wide>
         {preview && <Form203 v={preview} />}
       </Modal>
+      {correcting && <CorrectDialog open={correctOpen} onClose={() => setCorrectOpen(false)} id={id!} version={version} body={body} back={`${base}/vouchers/${id}`} />}
       <RemovePayee payee={removingPayee} onClose={() => setRemovingPayee(null)} onRemoved={(id) => setRows((rs) => rs.map((r) => (r.payeeId === id ? { ...r, payeeId: null } : r)))} />
       <Modal open={newPayeeFor !== null} onClose={() => setNewPayeeFor(null)} title={t('entry.newPayee')}>
         <PayeeForm

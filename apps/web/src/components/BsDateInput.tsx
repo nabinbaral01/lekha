@@ -59,7 +59,8 @@ export function BsDateInput({ value, onChange, invalid, min, max, autoFocus }: {
         value={text}
         placeholder="YYYY.MM.DD"
         invalid={invalid || (!!text && !textValid)}
-        onChange={(e) => (setText(e.target.value), tryParse(toLatinDigits(e.target.value)) && commit(e.target.value))}
+        // Only a two-digit day is taken while typing: "2083.08.1" may still become 15. A single digit is taken on leaving the box.
+        onChange={(e) => (setText(e.target.value), /\D\d{2}$/.test(toLatinDigits(e.target.value.trim())) && tryParse(toLatinDigits(e.target.value)) && commit(e.target.value))}
         onBlur={(e) => commit(e.target.value)}
         className="pr-9"
       />

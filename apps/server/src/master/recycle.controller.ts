@@ -1,6 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { BS_MONTHS_NE, parseBs, toDecimalString } from '@pa/core';
 import { PrismaService, type Tx } from '../prisma.service';
@@ -8,6 +7,7 @@ import { depositNarration } from '../vouchers/numbering';
 import { AuditService } from '../audit/audit.service';
 import { Actor, CurrentActor, Roles } from '../common/actor';
 import { parse } from '../common/zod';
+import { assertPassword } from '../auth/auth.service';
 import { AppError, Conflict, NotFound } from '../common/errors';
 
 type Row = Record<string, unknown>;
@@ -79,7 +79,7 @@ export class RecycleController {
   async clear(@CurrentActor() a: Actor, @Body() body: unknown) {
     const { password } = parse(z.object({ password: z.string().max(200) }), body);
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: a.userId } });
-    if (!(await bcrypt.compare(password, user.passwordHash))) throw new AppError('PASSWORD_CURRENT_WRONG');
+    await assertPassword(this.prisma, a.userId, password);
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, a);
       const vouchers = await tx.voucher.findMany({ where: { orgId: a.orgId }, include: { lines: true, payees: true, attachments: true } });

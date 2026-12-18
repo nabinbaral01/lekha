@@ -14,6 +14,7 @@ import { BsDateInput } from '../components/BsDateInput';
 import { BankFields } from '../components/BankFields';
 import { PayeeForm } from '../components/PayeeForm';
 import { RemovePayee } from '../components/RemovePayee';
+import { ChangesReport, CorrectionSettings } from '../components/Revisions';
 import { RecycleBin } from '../components/RecycleBin';
 import { Renumber } from '../components/Renumber';
 import { Badge, Button, Card, Confirm, cx, Empty, ErrorBox, Field, Input, Modal, PageTitle, Select, Spinner } from '../components/ui';
@@ -43,7 +44,7 @@ function useSave() {
   return { busy, err, ok, run };
 }
 
-const TABS = ['org', 'subheads', 'budget', 'opening', 'numbering', 'periods', 'users', 'taxes', 'accounts', 'payees', 'fresh'] as const;
+const TABS = ['org', 'subheads', 'budget', 'opening', 'numbering', 'periods', 'users', 'taxes', 'accounts', 'payees', 'correct', 'fresh'] as const;
 
 export default function Admin() {
   const { t } = useTranslation();
@@ -54,10 +55,10 @@ export default function Admin() {
     <div>
       <Breadcrumb items={[{ label: t('nav.admin') }]} />
       <PageTitle>{t('nav.admin')}</PageTitle>
-      <nav className="mb-4 flex gap-1 overflow-x-auto border-b border-border">
+      <nav className="no-print mb-4 flex gap-1 overflow-x-auto border-b border-border">
         {TABS.map((k) => (
           <button key={k} onClick={() => setTab(k)} className={cx('whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium', tab === k ? 'border-primary text-primary' : 'border-transparent text-subtle hover:text-fg')}>
-            {k === 'payees' ? t('entry.payee') : t(`admin.${k}`)}
+            {k === 'payees' ? t('entry.payee') : k === 'correct' ? t('correct.tab') : t(`admin.${k}`)}
           </button>
         ))}
       </nav>
@@ -76,6 +77,7 @@ export default function Admin() {
       {tab === 'taxes' && <TaxTab />}
       {tab === 'accounts' && <AccountsTab />}
       {tab === 'payees' && <PayeesTab />}
+      {tab === 'correct' && <CorrectionSettings />}
       {tab === 'fresh' && <RecycleBin />}
     </div>
   );
@@ -1059,6 +1061,7 @@ interface AuditItem { id: number; at: string; username: string; action: string; 
 
 export function AuditPage() {
   const { t } = useTranslation();
+  const { can } = useSession();
   const { digits } = useFmt();
   const [entity, setEntity] = useState('');
   const [page, setPage] = useState(1);
@@ -1069,6 +1072,8 @@ export function AuditPage() {
     <div>
       <Breadcrumb items={[{ label: t('nav.audit') }]} />
       <PageTitle>{t('nav.audit')}</PageTitle>
+      {/* The admin has this report in the settings. */}
+      {!can.admin && <div className="mb-4"><ChangesReport /></div>}
       {verify.data && (
         <Card className={cx('mb-4 flex items-center gap-2 p-3 text-sm', verify.data.intact ? 'border-success/40 bg-success-soft text-success' : 'border-danger/40 bg-danger-soft text-danger')}>
           {verify.data.intact ? <ShieldCheck className="h-5 w-5" /> : <ShieldAlert className="h-5 w-5" />}

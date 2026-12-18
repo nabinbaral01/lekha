@@ -9,6 +9,7 @@ import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
 import { FundCrumb, useFund } from '../components/Layout';
 import { Form203, F203Data } from '../components/Form203';
+import { VoucherHistory } from '../components/Revisions';
 import { HeadNames, type HeadName } from '../components/HeadNames';
 import { Button, Card, Confirm, cx, Empty, ErrorBox, Input, PageTitle, Select, Spinner, StatusBadge } from '../components/ui';
 import { TaxDepositSection, useTaxDeposit, type TaxDepositChoice } from '../components/TaxDeposit';
@@ -142,7 +143,7 @@ export function VoucherView() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const { base } = useFund();
-  const { user, can } = useSession();
+  const { user, can, meta } = useSession();
   const { digits } = useFmt();
   const q = useQuery({ queryKey: ['voucher', id], queryFn: () => api<F203Data & Record<string, any>>(`/vouchers/${id}`) }); // eslint-disable-line @typescript-eslint/no-explicit-any
   const [action, setAction] = useState<Action | null>(null);
@@ -219,6 +220,11 @@ export function VoucherView() {
                 <Ban className="h-4 w-4" /> {t('common.cancel')}
               </Button>
             )}
+            {v.status === 'APPROVED' && can.admin && meta?.org.editFinalised && (
+              <Button variant="secondary" onClick={() => nav(`${base}/vouchers/${v.id}/correct`)}>
+                <Pencil className="h-4 w-4" /> {t('correct.title')}
+              </Button>
+            )}
             {v.status === 'APPROVED' && !v.paidAt && can.write && v.mode !== 'RECEIPT' && (
               <Button variant="secondary" onClick={() => (setErr(null), setAction('paid'))}>
                 <Wallet className="h-4 w-4" /> {t('common.markPaid')}
@@ -266,6 +272,7 @@ export function VoucherView() {
         </div>
       )}
       <Form203 v={v} />
+      <VoucherHistory id={v.id as string} />
       <PrintFooter />
       <Confirm
         open={!!action}

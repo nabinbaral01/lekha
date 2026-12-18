@@ -22,6 +22,7 @@ const http = () => request(app.getHttpServer());
 const as = (who: string) => ({
   get: (u: string) => http().get(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`),
   post: (u: string, b: object = {}) => http().post(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`).send(b),
+  patch: (u: string, b: object = {}) => http().patch(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`).send(b),
   del: (u: string) => http().delete(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`),
   put: (u: string, b: object = {}) => http().put(`/api${u}`).set('Authorization', `Bearer ${tok[who]}`).send(b),
 });
@@ -614,6 +615,92 @@ test('numbers can be put in date order: same numbers, no gap, tax deposits name 
   const next = await make('2083.03.21');
   expect(next.number).toBe(Math.max(...after.map((v) => v.number!)) + 1);
   expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
+});
+
+describe('correcting finalised vouchers', () => {
+  const auth = { reason: 'मिति गलत परेको', password: 'Admin12345' };
+  const get = async (id: string) => (await as('admin').get(`/vouchers/${id}`)).body;
+  const form = (gross: string, dateBs = '2083.03.20', taxCode = 'NON_VAT_FIRM', more: object = {}) => ({ dateBs, narration: 'सुधार परीक्षण', mode: 'PAYMENT', confirmDuplicate: true, payment: { expenseAccountId: head['कार्यालय संचालन'], payees: [{ payeeId: payee.firm, gross, vatIncluded: false, taxCode, ...more }] } });
+  const correct = async (id: string, body: object, who = 'admin') => as(who).put(`/vouchers/${id}/correct`, { version: (await get(id)).version, ...auth, ...body });
+  const balanced = async () => expect((await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body.balanced).toBe(true);
+  let v: { id: string; number: number; taxDeposit: { id: string; number: number } };
+
+  beforeAll(async () => {
+    const d = (await as('lekha').post(`/funds/${fund}/vouchers`, form('10000'))).body;
+    v = (await as('lekha').post(`/vouchers/${d.id}/approve`, { taxDeposit: { dateBs: '2083.03.22', eftRef: 'T1' } })).body;
+  });
+
+  test('needs the setting, the admin, the right password, a reason and the current version', async () => {
+    expect((await correct(v.id, form('10000', '2083.03.19'))).body.code).toBe('CORRECTION_OFF');
+    expect((await as('lekha').patch('/organization', { editFinalised: true })).status).toBe(403);
+    expect((await as('admin').patch('/organization', { editFinalised: true })).body.editFinalised).toBe(true);
+    expect((await correct(v.id, form('10000', '2083.03.19'), 'lekha')).status).toBe(403);
+    expect((await correct(v.id, { ...form('10000', '2083.03.19'), password: 'nope' })).body.code).toBe('PASSWORD_CURRENT_WRONG');
+    expect((await correct(v.id, { ...form('10000', '2083.03.19'), reason: ' ' })).status).toBe(400);
+    expect((await correct(v.id, { ...form('10000', '2083.03.19'), version: 999 })).body.code).toBe('VOUCHER_STALE');
+    expect((await correct(v.id, form('10000'))).body.code).toBe('CORRECTION_NOTHING');
+    expect((await as('admin').get(`/vouchers/${v.id}/revisions`)).body).toEqual([]);
+  });
+
+  test('a new date keeps the number, the tax deposit and the money; the change is in the history', async () => {
+    const bank = await bankBalance();
+    expect((await correct(v.id, form('10000', '2083.03.23'))).body.code).toBe('CORRECTION_AFTER_DEPOSIT');
+    expect((await correct(v.id, form('10000', '2083.04.01'))).status).toBeGreaterThanOrEqual(400);
+    expect((await correct(v.id, form('10000', '2083.03.10'))).body).toEqual({ id: v.id, number: v.number });
+    const now = await get(v.id);
+    expect(now).toMatchObject({ number: v.number, status: 'APPROVED', dateBs: '2083.03.10', totalAmount: '10000.00' });
+    expect(now.payees[0].depositVoucherId).toBe(v.taxDeposit.id);
+    expect(await bankBalance()).toBe(bank);
+    const r = (await as('lekha').get(`/vouchers/${v.id}/revisions`)).body;
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ revision: 1, reason: auth.reason, editedBy: 'कार्यालय प्रमुख', voucherNumber: v.number, changes: [{ field: 'date', before: ['2083.03.20'], after: ['2083.03.10'] }] });
+  });
+
+  test('a new amount corrects the tax deposit too; the tax cannot vanish once deposited', async () => {
+    const cents = (x: string) => BigInt(x.replace('.', ''));
+    const bank = cents(await bankBalance());
+    expect((await correct(v.id, form('20000', '2083.03.10'))).status).toBe(200);
+    const [p, d] = [await get(v.id), await get(v.taxDeposit.id)];
+    expect(p.payees[0]).toMatchObject({ gross: '20000.00', tds: '300.00', net: '19700.00', depositVoucherId: d.id });
+    expect(d).toMatchObject({ number: v.taxDeposit.number, totalAmount: '300.00' });
+    expect(d.lines.map((l: { amount: string }) => l.amount)).toEqual(['300.00', '300.00']);
+    expect(bank - cents(await bankBalance())).toBe(1000000n);
+    await balanced();
+    expect((await as('admin').get(`/vouchers/${d.id}/revisions`)).body[0].reason).toContain(auth.reason);
+    expect((await correct(v.id, form('20000', '2083.03.10', 'EXEMPT', { tdsOverrideReason: 'कर छुट भएको' }))).body.code).toBe('CORRECTION_TAX_DEPOSITED');
+    expect((await get(v.id)).payees[0].tds).toBe('300.00');
+  });
+
+  test('a tax deposit: date and text only; income: amount and head', async () => {
+    const dep = { mode: 'TAX_DEPOSIT', narration: 'कर दाखिला', eftRef: 'T2' };
+    expect((await correct(v.taxDeposit.id, { ...dep, dateBs: '2083.03.09' })).body.code).toBe('TAX_DEPOSIT_BEFORE_PAYMENT');
+    expect((await correct(v.taxDeposit.id, form('5'))).body.code).toBe('TAX_DEPOSIT_NOT_EDITABLE');
+    expect((await correct(v.taxDeposit.id, { ...dep, dateBs: '2083.03.12' })).status).toBe(200);
+    expect(await get(v.taxDeposit.id)).toMatchObject({ dateBs: '2083.03.12', eftRef: 'T2', totalAmount: '300.00' });
+
+    const income = await prisma.voucher.findFirstOrThrow({ where: { mode: 'RECEIPT', status: 'APPROVED', fiscalYearId: fy }, include: { lines: true } });
+    const receipt = { revenueAccountId: income.lines.find((l) => l.side === 'CR')!.accountId, depositTo: 'BANK', amount: '1234.50', receivedFrom: 'बैंक' };
+    expect((await correct(income.id, { mode: 'RECEIPT', dateBs: '2082.04.03', narration: 'ब्याज', receipt, allowNegative: true })).status).toBe(200);
+    expect(await get(income.id)).toMatchObject({ number: income.number, dateBs: '2082.04.03', totalAmount: '1234.50' });
+    await balanced();
+  });
+
+  test('locked months, the budget and the bank balance are still guarded; the report lists every change', async () => {
+    const lock = (locked: boolean) => as('admin').post(`/fiscal-years/${fy}/locks`, { bsYear: 2083, bsMonth: 3, locked });
+    await lock(true);
+    expect((await correct(v.id, form('20000', '2083.02.10'))).body.code).toBe('PERIOD_LOCKED');
+    await lock(false);
+    expect((await correct(v.id, form('500000000', '2083.03.10'))).body.code).toBe('BUDGET_EXCEEDED');
+    expect((await correct(v.id, { ...form('500000000', '2083.03.10'), allowOverBudget: true })).body.code).toBe('CORRECTION_NEGATIVE');
+    expect((await get(v.id)).totalAmount).toBe('20000.00');
+
+    const report = (await as('auditor').get(`/voucher-revisions?fy=${fy}`)).body as { voucherId: string; revision: number }[];
+    expect(report.filter((r) => r.voucherId === v.id).map((r) => r.revision)).toEqual([2, 1]);
+    expect((await as('lekha').get(`/voucher-revisions?fy=${fy}`)).status).toBe(403);
+    expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
+    await as('admin').patch('/organization', { editFinalised: false });
+    expect((await correct(v.id, form('20000', '2083.03.11'))).body.code).toBe('CORRECTION_OFF');
+  });
 });
 
 // Last on purpose: it leaves the shared bank account below zero.

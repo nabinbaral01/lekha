@@ -15,6 +15,12 @@ const DUMMY_HASH = bcrypt.hashSync('timing-equaliser', BCRYPT_COST);
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 export const hashPassword = (p: string) => bcrypt.hash(p, BCRYPT_COST);
 
+/** Asks for the signed-in user's password again before something weighty. */
+export async function assertPassword(db: PrismaService, userId: string, password: string) {
+  const u = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+  if (!(await bcrypt.compare(password, u.passwordHash))) throw new AppError('PASSWORD_CURRENT_WRONG');
+}
+
 export function assertStrongPassword(p: string) {
   if (p.length < 8 || !/[A-Za-z]/.test(p) || !/\d/.test(p)) throw new AppError('PASSWORD_WEAK');
 }

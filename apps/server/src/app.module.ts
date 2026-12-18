@@ -8,6 +8,7 @@ import { AuthController } from './auth/auth.controller';
 import { MasterController } from './master/master.controller';
 import { RecycleController } from './master/recycle.controller';
 import { VouchersService } from './vouchers/vouchers.service';
+import { CorrectionService } from './vouchers/correction.service';
 import { VouchersController } from './vouchers/vouchers.controller';
 import { RenumberController } from './vouchers/renumber.controller';
 import { ReportsService } from './reports/reports.service';
@@ -21,6 +22,7 @@ import { AllExceptionsFilter } from './common/exception.filter';
     AuditService,
     AuthService,
     VouchersService,
+    CorrectionService,
     ReportsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

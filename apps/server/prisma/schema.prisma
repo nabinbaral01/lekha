@@ -100,6 +100,7 @@ model Organization {
   // Settings
   tdsRounding        TdsRounding @default(UP_RUPEE)
   vatRateBp          Int         @default(1300)
+  editFinalised      Boolean     @default(false) // the Super Admin may correct finalised vouchers
   sessionIdleMinutes Int         @default(30)
   accountsHeadName   String      @default("")
   accountsHeadPost   String      @default("लेखा प्रमुख")
@@ -428,6 +429,25 @@ model AuditLog {
 
   @@index([entity, entityId])
   @@index([at])
+}
+
+/// One correction of a finalised voucher. No relation: the history stays while the voucher is in the recycle bin.
+model VoucherRevision {
+  id            String   @id @default(uuid())
+  orgId         String
+  fundId        String
+  fiscalYearId  String
+  voucherId     String
+  voucherNumber Int? // at the time of the correction
+  revision      Int // 1, 2, 3… per voucher
+  reason        String
+  editedById    String
+  editedBy      String
+  editedAt      DateTime @default(now())
+  changes       Json // [{ field, before: string[], after: string[] }]
+
+  @@unique([voucherId, revision])
+  @@index([orgId, fiscalYearId, editedAt])
 }
 
 /// रिसाइकल बिन: every voucher removed by one "start afresh". Deleted again once restored.
