@@ -431,6 +431,55 @@ model AuditLog {
   @@index([at])
 }
 
+/// तलब: workers by category and their monthly salaries. Stands alone: no link to vouchers, budget or payees.
+model SalaryCategory {
+  id        String         @id @default(uuid())
+  orgId     String
+  name      String
+  createdAt DateTime       @default(now())
+  workers   SalaryWorker[]
+
+  @@unique([orgId, name])
+}
+
+model SalaryWorker {
+  id         String         @id @default(uuid())
+  orgId      String
+  categoryId String
+  category   SalaryCategory @relation(fields: [categoryId], references: [id])
+  name       String
+  post       String         @default("")
+  phone      String         @default("")
+  address    String         @default("")
+  bankName   String         @default("")
+  accountNo  String         @default("")
+  monthly    BigInt         @default(0) // usual monthly salary; each month keeps its own amount
+  joinedBs   String         @default("")
+  note       String         @default("")
+  active     Boolean        @default(true) // false: left, past salaries stay
+  createdAt  DateTime       @default(now())
+  entries    SalaryEntry[]
+
+  @@index([orgId])
+}
+
+model SalaryEntry {
+  id        String       @id @default(uuid())
+  orgId     String
+  workerId  String
+  worker    SalaryWorker @relation(fields: [workerId], references: [id])
+  bsYear    Int
+  bsMonth   Int
+  basic     BigInt
+  allowance BigInt       @default(0)
+  deduction BigInt       @default(0)
+  paidOn    String       @default("") // BS date; empty = not paid yet
+  note      String       @default("")
+
+  @@unique([workerId, bsYear, bsMonth])
+  @@index([orgId, bsYear, bsMonth])
+}
+
 /// One correction of a finalised voucher. No relation: the history stays while the voucher is in the recycle bin.
 model VoucherRevision {
   id            String   @id @default(uuid())

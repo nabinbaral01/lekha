@@ -9,6 +9,7 @@ import { VoucherList, VoucherView } from './pages/Vouchers';
 import { BudgetStatement, CashBook, ConsolidatedCashBook, FundDashboard, NextPhase, TdsPage } from './pages/Reports';
 import Admin, { AuditPage } from './pages/Admin';
 import IncomePage from './pages/Income';
+import SalaryPage from './pages/Salary';
 import { ConsolidatedGeneralLedger, ConsolidatedTabs, ConsolidatedTrialBalance, GeneralLedger, TrialBalance } from './pages/Ledger';
 
 export default function App() {
@@ -19,6 +20,7 @@ export default function App() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Home />} />
+        <Route path="salary" element={<SalaryPage />} />
         <Route path="f/:source" element={<SourcePage />} />
         <Route path="f/:source/income" element={<IncomePage />} />
         <Route path="f/:source/:nature" element={<FundLayout />}>

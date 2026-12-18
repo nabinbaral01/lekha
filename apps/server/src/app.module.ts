@@ -10,13 +10,14 @@ import { RecycleController } from './master/recycle.controller';
 import { VouchersService } from './vouchers/vouchers.service';
 import { CorrectionService } from './vouchers/correction.service';
 import { VouchersController } from './vouchers/vouchers.controller';
+import { SalaryController } from './salary/salary.controller';
 import { RenumberController } from './vouchers/renumber.controller';
 import { ReportsService } from './reports/reports.service';
 import { ReportsController } from './reports/reports.controller';
 import { AllExceptionsFilter } from './common/exception.filter';
 
 @Module({
-  controllers: [AuthController, MasterController, RecycleController, VouchersController, RenumberController, ReportsController],
+  controllers: [AuthController, MasterController, RecycleController, VouchersController, RenumberController, ReportsController, SalaryController],
   providers: [
     PrismaService,
     AuditService,

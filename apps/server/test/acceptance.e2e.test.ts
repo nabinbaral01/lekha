@@ -703,6 +703,42 @@ describe('correcting finalised vouchers', () => {
   });
 });
 
+test('salary: categories, workers and months can be added, edited and removed, apart from the books', async () => {
+  const books = async () => [(await as('admin').get(`/reports/cash-book/${fund}?fy=${fy}`)).body, (await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body];
+  const before = JSON.stringify(await books());
+  const cat = (await as('lekha').post('/salary/categories', { name: 'करार' })).body;
+  expect((await as('lekha').post('/salary/categories', { name: 'करार' })).status).toBe(409);
+  expect((await as('auditor').post('/salary/categories', { name: 'x' })).status).toBe(403);
+  const guard = (await as('lekha').post('/salary/categories', { name: 'सुरक्षा' })).body;
+  expect((await as('lekha').patch(`/salary/categories/${guard.id}`, { name: 'सुरक्षाकर्मी' })).body.name).toBe('सुरक्षाकर्मी');
+  const add = async (name: string, categoryId: string, monthly: string) => (await as('lekha').post('/salary/workers', { name, categoryId, monthly })).body;
+  const [a, b] = [await add('राम', cat.id, '15000'), await add('सीता', guard.id, '12500.50')];
+  expect((await as('lekha').del(`/salary/categories/${cat.id}`)).body.code).toBe('SALARY_CATEGORY_IN_USE');
+
+  const m = { y: 2082, m: 5 };
+  const rows = async () => (await as('auditor').get('/salary/entries?startYear=2082')).body as { id: string; workerId: string; basic: string; allowance: string; paidOn: string }[];
+  expect((await as('lekha').post('/salary/entries/fill', m)).body.count).toBe(2);
+  expect((await as('lekha').post('/salary/entries/fill', m)).body.count).toBe(0);
+  const own = { ...m, workerId: a.id, basic: '15000', allowance: '500', deduction: '250', paidOn: '2082.05.31', note: 'दशैं' };
+  expect((await as('lekha').put('/salary/entries', own)).status).toBe(200);
+  expect((await as('lekha').put('/salary/entries', { ...own, deduction: '15500.01' })).body.code).toBe('SALARY_NEGATIVE');
+  expect((await as('lekha').put('/salary/entries', { ...own, basic: '-1' })).status).toBe(400);
+  // A raise leaves the months already entered as they are.
+  await as('lekha').patch(`/salary/workers/${a.id}`, { name: 'राम', categoryId: cat.id, monthly: '20000' });
+  expect((await rows()).find((r) => r.workerId === a.id)).toMatchObject({ basic: '15000.00', allowance: '500.00', paidOn: '2082.05.31' });
+  expect((await as('lekha').post('/salary/entries/pay', { ...m, paidOn: '2082.06.01' })).body.count).toBe(1);
+  expect((await rows()).map((r) => r.paidOn).sort()).toEqual(['2082.05.31', '2082.06.01']);
+  expect((await as('lekha').get('/salary/summary')).body.workers).toBe(2);
+
+  expect((await as('lekha').del(`/salary/workers/${b.id}`)).body.result).toBe('hidden');
+  expect((await as('lekha').post('/salary/entries/fill', { y: 2082, m: 6 })).body.count).toBe(1);
+  for (const r of await rows()) await as('lekha').del(`/salary/entries/${r.id}`).expect(200);
+  for (const w of [a, b]) expect((await as('lekha').del(`/salary/workers/${w.id}`)).body.result).toBe('deleted');
+  for (const c of [cat, guard]) await as('lekha').del(`/salary/categories/${c.id}`).expect(200);
+  expect((await as('lekha').get('/salary')).body).toEqual({ categories: [], workers: [] });
+  expect(JSON.stringify(await books())).toBe(before);
+});
+
 // Last on purpose: it leaves the shared bank account below zero.
 test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
   const amount = '999999999';

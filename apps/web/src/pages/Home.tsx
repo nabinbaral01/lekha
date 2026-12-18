@@ -2,8 +2,8 @@ import { FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Building2, CalendarClock, Clock, Coins, Gift, Hammer, Landmark, Receipt, Wrench } from 'lucide-react';
-import { diffBsDays, parseAmount, todayBs } from '@pa/core';
+import { ArrowRight, Building2, CalendarClock, Clock, Coins, Gift, Hammer, Landmark, Receipt, Users, Wrench } from 'lucide-react';
+import { BS_MONTHS_EN, BS_MONTHS_NE, diffBsDays, parseAmount, todayBs } from '@pa/core';
 import { api } from '../lib/api';
 import { useSession } from '../lib/session';
 import { useFmt, usePrefs } from '../lib/prefs';
@@ -108,6 +108,43 @@ function Stat({ icon: Icon, label, value, tone }: { icon: typeof Clock; label: s
   );
 }
 
+/** तलब: a record of its own, not part of the funds above. */
+function SalaryCard() {
+  const { t } = useTranslation();
+  const { money, digits, lang } = useFmt();
+  const q = useQuery({ queryKey: ['salary', 'summary'], queryFn: () => api<{ workers: number; month: { y: number; m: number }; total: Money; paid: Money }>('/salary/summary') });
+  const line = (label: string, value: React.ReactNode) => (
+    <div className="mb-2 flex justify-between text-sm">
+      <span className="text-subtle">{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+  const month = q.data ? (lang === 'ne' ? BS_MONTHS_NE : BS_MONTHS_EN)[q.data.month.m - 1] : '';
+  return (
+    <Link to="/salary" className="group md:col-span-2">
+      <Card className="h-full p-6 transition group-hover:border-primary group-hover:shadow-md">
+        <div className="mb-4 flex items-center gap-4">
+          <div className="grid h-14 w-14 place-items-center rounded-2xl bg-primary text-primary-fg">
+            <Users className="h-7 w-7" />
+          </div>
+          <div>
+            <h2 className="text-2xl font-bold">{t('salary.title')}</h2>
+            <p className="text-subtle">{t('salary.desc')}</p>
+          </div>
+          <ArrowRight className="ml-auto h-6 w-6 text-subtle transition group-hover:translate-x-1 group-hover:text-primary" />
+        </div>
+        {q.data && (
+          <>
+            {line(t('salary.workersCount'), digits(q.data.workers))}
+            {line(t('salary.thisMonth', { month }), `रु. ${money(q.data.total)}`)}
+            {line(t('salary.paid'), `रु. ${money(q.data.paid)}`)}
+          </>
+        )}
+      </Card>
+    </Link>
+  );
+}
+
 export function Home() {
   const { t } = useTranslation();
   const { user, fy } = useSession();
@@ -163,6 +200,7 @@ export function Home() {
             </Link>
           );
         })}
+        <SalaryCard />
       </div>
       <div className="mt-6">
         <TrendPanel />
