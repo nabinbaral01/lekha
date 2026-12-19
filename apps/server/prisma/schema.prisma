@@ -61,6 +61,8 @@ enum VoucherMode {
   TAX_DEPOSIT
   MANUAL
   RECEIPT // आम्दानी: Dr bank/cash, Cr income head
+  ADVANCE // पेस्की दिएको: Dr advance, Cr bank
+  SETTLEMENT // पेस्की फर्छ्यौट: Dr expense (and bank), Cr advance
 }
 
 enum TdsRounding {
@@ -325,6 +327,9 @@ model Voucher {
   contingencyBp   Int           @default(0) // rate used by this payment; 0 = no contingency
   budgetOverrideReason String?
   reversalOfId    String?
+  advanceId       String? // SETTLEMENT: the advance voucher it settles
+  dueBs           String        @default("") // ADVANCE: to be settled by this date
+  advanceHeadId   String? // ADVANCE: expense head it is meant for (information only)
 
   preparedById  String
   preparedAt    DateTime  @default(now())
@@ -349,6 +354,7 @@ model Voucher {
 
   @@unique([fundId, fiscalYearId, number])
   @@index([fundId, fiscalYearId, status, dateAd])
+  @@index([advanceId])
 }
 
 model VoucherLine {

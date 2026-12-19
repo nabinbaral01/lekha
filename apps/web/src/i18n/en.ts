@@ -24,7 +24,7 @@ const en: typeof ne = {
   role: { SUPER_ADMIN: 'Head (Super Admin)', ACCOUNTANT: 'Accountant', AUDITOR: 'Auditor' },
   status: { DRAFT: 'Draft', SUBMITTED: 'Submitted', APPROVED: 'Approved', CANCELLED: 'Cancelled', REJECTED: 'Sent back', PAID: 'Paid' },
   vtype: { NORMAL: 'Normal', ADJUSTMENT: 'Adjustment', REVERSAL: 'Reversal' },
-  vmode: { PAYMENT: 'Payment', TAX_DEPOSIT: 'Tax deposit', MANUAL: 'Debit/Credit', RECEIPT: 'Income' },
+  vmode: { PAYMENT: 'Payment', TAX_DEPOSIT: 'Tax deposit', MANUAL: 'Debit/Credit', RECEIPT: 'Income', ADVANCE: 'Advance given', SETTLEMENT: 'Advance settled' },
   income: {
     desc: { INTERNAL: 'Tickets, rent, donations, interest', GRANT: 'Federal, provincial, local, other bodies' }, chooseKind: 'Choose expenditure or income', received: 'Received (approved)', pending: 'Draft (not final)',
     new: 'New income entry', head: 'Income head', chooseHead: 'Choose income head...', bySource: 'Income by source', code: 'Revenue head no.',
@@ -33,6 +33,15 @@ const en: typeof ne = {
     noHeads: 'No income heads for this source — add them in Settings › Accounts/heads.', narration: 'Amount received for {{head}}', verifyCodes: 'Revenue codes of the income heads are provisional — verify them against the office books.',
   },
   side: { DR: 'Dr', CR: 'Cr' },
+  advance: {
+    give: 'Give advance', settle: 'Settle', register: 'Advance register', holder: 'Person taking the advance', chooseHolder: 'Choose the person...', amount: 'Advance amount', purpose: 'Purpose', given: 'Given', left: 'Still to settle', due: 'Settle by', dueHint: 'After this date it is shown as overdue.',
+    head: 'For which expense head', headHint: 'Optional. It is filled in when settling.', giveHelp: 'An advance is not an expense yet: it goes to the Advance account. It becomes an expense when the bills are settled. Write the purpose in the description.',
+    settleHelp: 'Choose the advance, enter its bills, and any money returned to the bank. All bills here go to one head; for another head, make a second settlement.', which: 'Which advance', noneOpen: 'No advance is waiting to be settled.',
+    billOf: 'Bill — who was paid', addBill: 'Add another bill', returned: 'Money returned to the bank', returnedHint: 'Leave empty if nothing was returned.', bills: 'Total of bills', settles: 'Settled now', after: 'Still with the person', extra: 'To pay the person more',
+    extraHelp: 'The bills are more than the advance, so the bank pays the rest to the person.', leftHelp: 'The rest stays in the person\'s name until the next settlement.', doneHelp: 'This advance is completely settled.',
+    overdue: 'Overdue', lateBy: '{{n}} days late', settledTotal: 'Settled', showSettled: 'Show settled advances too', giveAnyway: 'Checked — give this advance anyway', open: 'The advance voucher',
+    unnamed: 'The Advance account also holds Rs. {{amount}} without a person\'s name (from the opening balance or debit/credit vouchers).',
+  },
   contingency: {
     title: 'Contingency', allow: 'Can this head use contingency?', allowHint: 'Tick and enter the percentage. Saved at once.', use: 'Deduct contingency', headFirst: 'Choose the expense head first.', rate: 'Contingency (%)', base: 'Cost without VAT',
     help: 'Contingency is a percentage of the cost without VAT. It is spent from this head on top of the bill, but stays in the bank; the payee still gets the bill less tax. To spend it later, use Debit/Credit: debit Contingency, credit Bank.',
@@ -54,7 +63,7 @@ const en: typeof ne = {
     confirm: 'The cash book, ledger and budget will follow the corrected voucher. The old and new details stay in the history. If it was already printed, print it again.',
     reason: 'Reason', reasonHint: 'At least 5 characters', when: 'When / by', what: 'What changed', revision: 'Revision',
     depositHelp: 'The amount of a tax deposit comes from its payment voucher: correct that one and this follows.', taxHelp: 'If the tax of this voucher was already deposited, its tax deposit voucher is corrected together with it.',
-    f_date: 'Date', f_type: 'Voucher type', f_amount: 'Amount', f_lines: 'Debit / credit', f_payees: 'Payee / received from', f_narration: 'Description', f_subHead: 'Budget sub-head', f_projectName: 'Project / programme', f_eftRef: 'Electronic reference no.',
+    f_date: 'Date', f_type: 'Voucher type', f_amount: 'Amount', f_lines: 'Debit / credit', f_payees: 'Payee / received from', f_narration: 'Description', f_due: 'Settle by', f_subHead: 'Budget sub-head', f_projectName: 'Project / programme', f_eftRef: 'Electronic reference no.',
   },
   home: {
     welcome: 'Welcome', chooseSource: 'Choose a fund', chooseNature: 'Choose expenditure type', budget: 'Budget', spentPct: 'Utilisation', bank: 'Bank balance',
@@ -71,7 +80,7 @@ const en: typeof ne = {
     draftNo: 'Draft', notNumbered: 'Numbered when finalised', rejectComment: 'Send-back comment', cancelReason: 'Cancellation reason', budgetOverride: 'Budget override reason',
   },
   entry: {
-    modePayment: 'Simple payment', modeManual: 'Debit/Credit (advanced)', head: 'Expense head', chooseHead: 'Choose expense head...', payee: 'Payee',
+    modePayment: 'Simple payment', modeManual: 'Debit/Credit (advanced)', modeAdvance: 'Give advance', modeSettlement: 'Settle advance', head: 'Expense head', chooseHead: 'Choose expense head...', payee: 'Payee',
     choosePayee: 'Choose payee...', newPayee: 'New payee', bill: 'Bill amount', billNo: 'Bill no.', billDate: 'Bill date', vatNotRegistered: 'This payee is saved as not VAT registered. Please check the bill.', vatIncluded: 'Bill includes 13% VAT',
     taxType: 'TDS type', tds: 'TDS withheld', net: 'Net payable', overrideTds: 'Change TDS', overrideReason: 'Reason for change (required)',
     addPayee: 'Add another payee', method: 'Payment method', EFT: 'Electronic (EFT)', CHEQUE: 'Cheque', addLine: 'Add line', previewTitle: 'Form 203 preview',
@@ -235,6 +244,10 @@ const en: typeof ne = {
     SALARY_NEGATIVE: 'The deduction is more than the salary and allowance.', SALARY_CATEGORY_IN_USE: 'There are workers in this category. Move them to another category first.',
     CONTINGENCY_RATE_REQUIRED: 'Enter the contingency percentage (0.01 to 50).',
     CONTINGENCY_NOT_ALLOWED: '"{{account}}" does not use contingency. Tick it in Settings → Budget (only for Internal - Capital expenditure).',
+    ADVANCE_ACCOUNT_MISSING: 'The Advance account is missing in settings.', ADVANCE_NOT_FOUND: 'Choose the advance to settle.', ADVANCE_CLOSED: 'This advance is already settled.', ADVANCE_NOTHING: 'Enter a bill or the money returned.',
+    ADVANCE_RETURN_TOO_MUCH: 'The bills and the returned money together are more than the advance. Reduce the returned money.', ADVANCE_DUE_BEFORE: 'The settlement date cannot be before the advance is given.', ADVANCE_SETTLED_BEFORE_GIVEN: 'It cannot be settled before the advance was given ({{date}}).',
+    ADVANCE_CHANGED: 'This advance was settled further meanwhile; Rs. {{left}} is left. Edit this voucher and check it again.', ADVANCE_UNSETTLED: '"{{name}}" still has Rs. {{amount}} to settle from voucher {{number}} ({{date}}). An earlier advance should be settled before giving another.',
+    ADVANCE_HAS_SETTLEMENT: 'Rs. {{amount}} of this advance is already settled (from voucher {{number}}, {{date}}): it cannot become smaller than that, later than that date, or another kind of voucher.',
     OPENING_NOT_FOR_EXPENSE: 'Expense heads have no opening balance.',
     OPENING_AFTER_APPROVAL: 'Opening balances cannot change after vouchers are approved.',
     USERNAME_EXISTS: 'This username already exists.',

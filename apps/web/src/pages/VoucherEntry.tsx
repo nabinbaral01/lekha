@@ -1,5 +1,5 @@
 import { KeyboardEvent, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Eye, Plus, Save, Trash2, UserPlus } from 'lucide-react';
@@ -12,6 +12,7 @@ import { FundCrumb, useFund } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { Form203, F203Data } from '../components/Form203';
 import { PayeeForm } from '../components/PayeeForm';
+import { AdvanceRow, settlementOf, SettlementPicker, SettlementSummary, useAdvances } from '../components/Advance';
 import { contingencyRate, ContingencySection, percentToBp, usesContingency } from '../components/Contingency';
 import { CorrectDialog } from '../components/CorrectDialog';
 import { RemovePayee } from '../components/RemovePayee';
@@ -30,6 +31,7 @@ interface PayRow {
   tdsOverride: string;
   tdsOverrideReason: string;
 }
+type Mode = 'PAYMENT' | 'ADVANCE' | 'SETTLEMENT' | 'MANUAL';
 interface ManualLine {
   side: 'DR' | 'CR';
   accountId: string | null;
@@ -73,7 +75,11 @@ export default function VoucherEntry() {
   const { money, paisa, name, digits } = useFmt();
 
   const defaultDate = meta && fy ? (meta.todayBs >= fy.startBs && meta.todayBs <= fy.endBs ? meta.todayBs : fy.startBs) : '';
-  const [mode, setMode] = useState<'PAYMENT' | 'MANUAL'>('PAYMENT');
+  // The पेस्की page opens this form ready for giving or settling.
+  const [asked] = useSearchParams();
+  const [mode, setMode] = useState<Mode>(() => (['ADVANCE', 'SETTLEMENT'].includes(asked.get('mode') ?? '') ? (asked.get('mode') as Mode) : 'PAYMENT'));
+  const [adv, setAdv] = useState({ payeeId: null as string | null, amount: '', dueBs: '', headId: null as string | null, method: 'EFT' });
+  const [settle, setSettle] = useState({ advanceId: asked.get('advance') ?? '', returned: '' });
   const [h, setH] = useState({ type: 'NORMAL', dateBs: defaultDate, budgetSubHeadId: '', projectName: '', eftRef: '', narration: '' });
   const [allHeads, setAllHeads] = useState(false);
   const [pay, setPay] = useState({ expenseAccountId: null as string | null, paymentMethod: 'EFT', activityNo: '', componentNo: '', src1Agency: '', src1Method: '', src2Agency: '', src2Method: '' });
@@ -84,7 +90,7 @@ export default function VoucherEntry() {
   const [version, setVersion] = useState<number | undefined>();
   const [err, setErr] = useState<unknown>(null);
   // An error message is about what was sent: once the user edits the form again, it no longer applies.
-  useEffect(() => setErr(null), [h, pay, rows, lines, mode, deposit.value, contRate]);
+  useEffect(() => setErr(null), [h, pay, rows, lines, mode, deposit.value, contRate, adv, settle]);
   const [warn, setWarn] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<F203Data | null>(null);
@@ -108,12 +114,18 @@ export default function VoucherEntry() {
     if (!v) return;
     setVersion(v.version);
     setH({ type: v.type, dateBs: v.dateBs, budgetSubHeadId: v.budgetSubHeadId ?? '', projectName: v.projectName, eftRef: v.eftRef, narration: v.narration });
-    if (v.mode === 'PAYMENT') {
-      setMode('PAYMENT');
+    if (v.mode === 'ADVANCE') {
+      setMode('ADVANCE');
+      const p = v.payees[0];
+      setAdv({ payeeId: p?.payeeId ?? null, amount: v.totalAmount, dueBs: v.dueBs, headId: v.advanceHeadId, method: p?.accountNo ? 'EFT' : 'CHEQUE' });
+    } else if (v.mode === 'PAYMENT' || v.mode === 'SETTLEMENT') {
+      setMode(v.mode);
+      if (v.mode === 'SETTLEMENT') setSettle({ advanceId: v.advanceId ?? '', returned: v.lines.find((l: { accountKind: string; side: string }) => l.accountKind === 'BANK' && l.side === 'DR')?.amount ?? '' });
       setContRate(v.contingencyBp ? String(v.contingencyBp / 100) : '');
       const exp = v.lines.find((l: { accountKind: string }) => l.accountKind === 'EXPENSE');
       setPay({ expenseAccountId: exp?.accountId ?? null, paymentMethod: v.payees.every((p: { accountNo: string }) => p.accountNo) ? 'EFT' : 'CHEQUE', activityNo: exp?.activityNo ?? '', componentNo: exp?.componentNo ?? '', src1Agency: exp?.src1Agency ?? '', src1Method: exp?.src1Method ?? '', src2Agency: exp?.src2Agency ?? '', src2Method: exp?.src2Method ?? '' });
-      setRows(
+      if (!v.payees.length) setRows([emptyPay()]);
+      else setRows(
         v.payees.map((p: { payeeId: string; billNo: string; billDateBs: string; gross: string; vatIncluded: boolean; contingency: boolean; taxCode: string; tds: string; tdsOverrideReason: string | null }) => ({
           payeeId: p.payeeId, billNo: p.billNo, billDateBs: p.billDateBs, gross: p.gross, vatIncluded: p.vatIncluded, contingency: !!p.contingency, taxCode: p.taxCode ?? 'NON_VAT_FIRM',
           override: !!p.tdsOverrideReason && p.taxCode !== 'EXEMPT', tdsOverride: p.tds, tdsOverrideReason: p.tdsOverrideReason ?? '',
@@ -150,7 +162,7 @@ export default function VoucherEntry() {
     return { gross, tds, net: gross - tds };
   }, [rows, meta]); // eslint-disable-line react-hooks/exhaustive-deps
   // Contingency: charged to the head on top of the bills; the payee's money does not change.
-  const counted = usesContingency(fund) && rows.some((r) => r.contingency);
+  const counted = mode === 'PAYMENT' && usesContingency(fund) && rows.some((r) => r.contingency);
   const contBp = counted ? percentToBp(contRate) ?? 0 : 0;
   const contingency = useMemo(
     () => computeContingency({ bills: rows.filter((r) => r.contingency).map((r) => ({ bill: amt(r.gross) ?? 0n, vatIncluded: r.vatIncluded })), rateBp: contBp, vatRateBp: meta?.org.vatRateBp, rounding: meta?.org.tdsRounding as TdsRounding | undefined }),
@@ -190,28 +202,56 @@ export default function VoucherEntry() {
   const setRow = (i: number, patch: Partial<PayRow>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   const setLine = (i: number, patch: Partial<ManualLine>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
 
+  // पेस्की फर्छ्यौट: what the person still holds (a finalised settlement being corrected gives its own part back first).
+  const advances = useAdvances(fund.id, mode === 'SETTLEMENT');
+  const ownPart = correcting && existing.data.mode === 'SETTLEMENT' ? (existing.data.lines as { accountKind: string; amount: string }[]).filter((l) => l.accountKind === 'ADVANCE').reduce((s, l) => s + parseAmount(l.amount), 0n) : 0n;
+  const openAdvances = (advances.data?.advances ?? []).filter((a) => parseAmount(a.outstanding) > 0n || a.id === settle.advanceId);
+  const chosenAdvance: AdvanceRow | undefined = openAdvances.find((a) => a.id === settle.advanceId);
+  const outstanding = chosenAdvance ? parseAmount(chosenAdvance.outstanding) + (existing.data?.advanceId === chosenAdvance.id ? ownPart : 0n) : 0n;
+  const returned = amt(settle.returned) ?? 0n;
+  const settlement = settlementOf({ gross: totals.gross, tds: totals.tds, returned, outstanding });
+  const pickAdvance = (a?: AdvanceRow) => {
+    setSettle((x) => ({ ...x, advanceId: a?.id ?? '' }));
+    if (a?.head && !pay.expenseAccountId) setPay((p) => ({ ...p, expenseAccountId: a.head!.id }));
+  };
+  useEffect(() => {
+    if (!id && chosenAdvance?.head) pickAdvance(chosenAdvance); // arriving from the पेस्की page with one already chosen
+  }, [chosenAdvance?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const bills = (list: PayRow[]) =>
+    list.map((r) => ({
+      payeeId: r.payeeId,
+      billNo: r.billNo,
+      billDateBs: r.billDateBs,
+      gross: toLatinDigits(r.gross),
+      vatIncluded: r.vatIncluded,
+      contingency: counted && r.contingency,
+      taxCode: r.taxCode,
+      ...(r.override ? { tdsOverride: toLatinDigits(r.tdsOverride || '0') } : {}),
+      ...(r.override || r.taxCode === 'EXEMPT' ? { tdsOverrideReason: r.tdsOverrideReason } : {}),
+    }));
   const body = (confirmDuplicate = false) => ({
     ...h,
     budgetSubHeadId: h.budgetSubHeadId || null,
     mode,
     confirmDuplicate,
     version,
-    ...(mode === 'PAYMENT'
+    ...(id ? { voucherId: id } : {}),
+    ...(mode === 'ADVANCE'
+      ? { advance: { payeeId: adv.payeeId, amount: toLatinDigits(adv.amount), dueBs: adv.dueBs, paymentMethod: adv.method, ...(adv.headId ? { expenseAccountId: adv.headId } : {}) } }
+      : mode === 'SETTLEMENT'
+      ? (() => {
+          // Only money returned, no bills: the empty bill row is left out.
+          const used = rows.filter((r) => r.payeeId || r.gross.trim());
+          const { expenseAccountId, paymentMethod: _, ...src } = pay;
+          return { settlement: { ...src, advanceId: settle.advanceId, ...(used.length && expenseAccountId ? { expenseAccountId } : {}), payees: bills(used), returned: toLatinDigits(settle.returned.trim() || '0') } };
+        })()
+      : mode === 'PAYMENT'
       ? {
           payment: {
             ...pay,
             ...(contBp ? { contingencyBp: contBp } : {}),
-            payees: rows.map((r) => ({
-              payeeId: r.payeeId,
-              billNo: r.billNo,
-              billDateBs: r.billDateBs,
-              gross: toLatinDigits(r.gross),
-              vatIncluded: r.vatIncluded,
-              contingency: counted && r.contingency,
-              taxCode: r.taxCode,
-              ...(r.override ? { tdsOverride: toLatinDigits(r.tdsOverride || '0') } : {}),
-              ...(r.override || r.taxCode === 'EXEMPT' ? { tdsOverrideReason: r.tdsOverrideReason } : {}),
-            })),
+            payees: bills(rows),
           },
         }
       : { lines: lines.map((l) => ({ ...l, amount: toLatinDigits(l.amount) })) }),
@@ -224,7 +264,7 @@ export default function VoucherEntry() {
     try {
       if (kind === 'preview') {
         const p = await post<F203Data & { total: string }>(`/funds/${fund.id}/vouchers/preview`, body(confirmDuplicate));
-        setPreview({ ...p, type: h.type, number: null, dateBs: h.dateBs, eftRef: h.eftRef, projectName: h.projectName, narration: h.narration, totals: { debit: p.total, credit: p.total }, budgetSubHead: meta?.subHeads.find((s) => s.id === h.budgetSubHeadId) ?? null });
+        setPreview({ ...p, mode, advance: chosenAdvance ? { number: chosenAdvance.number, dateBs: chosenAdvance.dateBs, payees: [{ name: chosenAdvance.name, pan: '', bankName: '', accountNo: '' }] } : null, type: h.type, number: null, dateBs: h.dateBs, eftRef: h.eftRef, projectName: h.projectName, narration: h.narration, totals: { debit: p.total, credit: p.total }, budgetSubHead: meta?.subHeads.find((s) => s.id === h.budgetSubHeadId) ?? null });
         return;
       }
       const v = id ? await put<{ id: string; version: number }>(`/vouchers/${id}`, body(confirmDuplicate)) : await post<{ id: string; version: number }>(`/funds/${fund.id}/vouchers`, body(confirmDuplicate));
@@ -232,7 +272,7 @@ export default function VoucherEntry() {
         // Finalise straight away (no approval step). If that fails (e.g. over budget), the voucher is already
         // saved as a draft: open it, with the reason, instead of letting a second click save it twice.
         try {
-          await post(`/vouchers/${v.id}/approve`, { version: v.version, ...(mode === 'PAYMENT' && h.type === 'NORMAL' ? deposit.body(totals.tds, h.dateBs) : {}) });
+          await post(`/vouchers/${v.id}/approve`, { version: v.version, ...((mode === 'PAYMENT' || mode === 'SETTLEMENT') && h.type === 'NORMAL' ? deposit.body(totals.tds, h.dateBs) : {}) });
         } catch (x) {
           qc.invalidateQueries();
           const e = x instanceof ApiError ? x : new ApiError(0, 'ERROR');
@@ -326,18 +366,84 @@ export default function VoucherEntry() {
         </Card>
 
         {/* Mode switch */}
-        {!id && (
-          <div className="flex gap-1 rounded-lg bg-muted p-1 sm:w-fit">
-            {(['PAYMENT', 'MANUAL'] as const).map((m) => (
+        {(!id || (correcting && existing.data.mode === 'PAYMENT')) && (
+          <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-1 sm:w-fit">
+            {((id ? ['PAYMENT', 'ADVANCE'] : ['PAYMENT', 'ADVANCE', 'SETTLEMENT', 'MANUAL']) as Mode[]).map((m) => (
               <button type="button" key={m} onClick={() => setMode(m)} className={cx('flex-1 rounded-md px-4 py-2 text-sm font-medium sm:flex-none', mode === m ? 'bg-surface shadow-sm' : 'text-subtle')}>
-                {t(m === 'PAYMENT' ? 'entry.modePayment' : 'entry.modeManual')}
+                {t({ PAYMENT: 'entry.modePayment', ADVANCE: 'entry.modeAdvance', SETTLEMENT: 'entry.modeSettlement', MANUAL: 'entry.modeManual' }[m])}
               </button>
             ))}
           </div>
         )}
 
-        {mode === 'PAYMENT' ? (
+        {mode === 'ADVANCE' ? (
+          <Card className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            <p className="text-sm text-subtle sm:col-span-2 lg:col-span-3">{t('advance.giveHelp')}</p>
+            <Field required label={t('advance.holder')}>
+              <Combobox
+                items={(payees.data ?? []).filter((x) => x.active || x.id === adv.payeeId)}
+                value={adv.payeeId}
+                onChange={(v) => setAdv({ ...adv, payeeId: v, method: payeeById(v)?.accountNo ? 'EFT' : 'CHEQUE' })}
+                getKey={(x) => x.id}
+                getLabel={(x) => `${x.name}${x.pan ? ` (${x.pan})` : ''}`}
+                placeholder={t('advance.chooseHolder')}
+                footer={
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setNewPayeeFor(-1)} className="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-sm font-medium text-primary hover:bg-primary-soft">
+                    <UserPlus className="h-4 w-4" /> {t('entry.newPayee')}
+                  </button>
+                }
+              />
+            </Field>
+            <Field required label={t('advance.amount')}>
+              <Input inputMode="decimal" className="text-right text-lg tabular-nums" value={adv.amount} onChange={(e) => setAdv({ ...adv, amount: e.target.value })} />
+            </Field>
+            <Field label={t('advance.due')} hint={t('advance.dueHint')}>
+              <BsDateInput value={adv.dueBs} onChange={(dueBs) => setAdv({ ...adv, dueBs })} min={h.dateBs} />
+            </Field>
+            <Field label={t('advance.head')} hint={t('advance.headHint')} className="sm:col-span-2">
+              <Combobox
+                items={(heads.data ?? []).filter((x) => !narrowed || x.id === adv.headId || x.source === fund.source || parseAmount(x.allocated) !== 0n)}
+                value={adv.headId}
+                onChange={(v) => setAdv({ ...adv, headId: v })}
+                getKey={(x) => x.id}
+                getLabel={headLabel}
+                placeholder={t('entry.chooseHead')}
+                renderItem={(x) => (
+                  <div className="flex justify-between gap-3">
+                    <span>{headLabel(x)}</span>
+                    <span className={cx('tabular-nums', parseAmount(x.remaining) <= 0n ? 'text-danger' : 'text-subtle')}>
+                      {t('entry.budgetLeft')}: {money(x.remaining)}
+                    </span>
+                  </div>
+                )}
+              />
+            </Field>
+            <Field required label={t('entry.method')}>
+              <Select value={adv.method} onChange={(e) => setAdv({ ...adv, method: e.target.value })}>
+                <option value="EFT">{t('entry.EFT')}</option>
+                <option value="CHEQUE">{t('entry.CHEQUE')}</option>
+              </Select>
+            </Field>
+            <table className="w-full max-w-lg text-sm sm:col-span-2 lg:col-span-3">
+              <tbody>
+                {(['dr', 'cr'] as const).map((s) => (
+                  <tr key={s} className={cx('border-t border-border', s === 'cr' && 'border-b')}>
+                    <td className="w-12 py-1.5">{t(`ledger.${s}`)}</td>
+                    <td className="py-1.5">{t(s === 'dr' ? 'ledger.kind.ADVANCE' : 'ledger.kind.BANK')}</td>
+                    <td className="py-1.5 text-right tabular-nums">{paisa(amt(adv.amount) ?? 0n)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        ) : mode === 'PAYMENT' || mode === 'SETTLEMENT' ? (
           <>
+            {mode === 'SETTLEMENT' && (
+              <Card className="space-y-3 p-4">
+                <p className="text-sm text-subtle">{t('advance.settleHelp')}</p>
+                {advances.isLoading ? <Spinner /> : <SettlementPicker advances={openAdvances} value={settle.advanceId} onChange={pickAdvance} outstanding={outstanding} />}
+              </Card>
+            )}
             <Card className="space-y-4 p-4">
               <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
                 <Field required label={`१. ${t('entry.head')}`}>
@@ -372,12 +478,14 @@ export default function VoucherEntry() {
                     </label>
                   )}
                 </Field>
-                <Field required label={t('entry.method')}>
-                  <Select value={pay.paymentMethod} onChange={(e) => setPay({ ...pay, paymentMethod: e.target.value })}>
-                    <option value="EFT">{t('entry.EFT')}</option>
-                    <option value="CHEQUE">{t('entry.CHEQUE')}</option>
-                  </Select>
-                </Field>
+                {mode === 'PAYMENT' && (
+                  <Field required label={t('entry.method')}>
+                    <Select value={pay.paymentMethod} onChange={(e) => setPay({ ...pay, paymentMethod: e.target.value })}>
+                      <option value="EFT">{t('entry.EFT')}</option>
+                      <option value="CHEQUE">{t('entry.CHEQUE')}</option>
+                    </Select>
+                  </Field>
+                )}
               </div>
               {head && (
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted p-3 text-sm sm:grid-cols-4">
@@ -420,7 +528,7 @@ export default function VoucherEntry() {
                 <Card key={i} className="space-y-4 p-4">
                   <div className="flex items-center justify-between">
                     <div className="font-medium">
-                      २. {t('entry.payee')} {rows.length > 1 && digits(i + 1)}
+                      २. {t(mode === 'SETTLEMENT' ? 'advance.billOf' : 'entry.payee')} {rows.length > 1 && digits(i + 1)}
                     </div>
                     {rows.length > 1 && (
                       <Button type="button" variant="ghost" size="sm" onClick={() => setRows(rows.filter((_, k) => k !== i))}>
@@ -475,7 +583,7 @@ export default function VoucherEntry() {
                         <input type="checkbox" className="h-4 w-4" checked={r.override} onChange={(e) => setRow(i, { override: e.target.checked, tdsOverride: c ? formatNepali(c.tds).replace(/,/g, '') : '' })} />
                         {t('entry.overrideTds')}
                       </label>
-                      {usesContingency(fund) && (
+                      {mode === 'PAYMENT' && usesContingency(fund) && (
                         <div>
                           <label className={cx('flex items-center gap-2', !head?.contingencyBp && !r.contingency && 'text-subtle')}>
                             <input
@@ -533,8 +641,19 @@ export default function VoucherEntry() {
               );
             })}
             <Button type="button" variant="secondary" onClick={() => setRows([...rows, emptyPay()])}>
-              <Plus className="h-4 w-4" /> {t('entry.addPayee')}
+              <Plus className="h-4 w-4" /> {t(mode === 'SETTLEMENT' ? 'advance.addBill' : 'entry.addPayee')}
             </Button>
+
+            {mode === 'SETTLEMENT' && (
+              <Card className="space-y-4 p-4">
+                <div className="max-w-sm">
+                  <Field label={t('advance.returned')} hint={t('advance.returnedHint')}>
+                    <Input inputMode="decimal" className="text-right tabular-nums" value={settle.returned} onChange={(e) => setSettle({ ...settle, returned: e.target.value })} />
+                  </Field>
+                </div>
+                {chosenAdvance && (totals.gross > 0n || returned > 0n) && <SettlementSummary gross={totals.gross} tds={totals.tds} returned={returned} outstanding={outstanding} />}
+              </Card>
+            )}
 
             {counted && (
               <Card className="p-4">
@@ -542,12 +661,13 @@ export default function VoucherEntry() {
               </Card>
             )}
 
-            {h.type === 'NORMAL' && (
+            {h.type === 'NORMAL' && (mode === 'PAYMENT' || totals.tds > 0n) && (
               <Card className="p-4">
                 {correcting ? <p className="text-sm text-subtle">{t('correct.taxHelp')}</p> : <TaxDepositSection value={deposit.value} onChange={deposit.change} tds={totals.tds} paymentDate={h.dateBs} />}
               </Card>
             )}
 
+            {mode === 'PAYMENT' && (
             <Card className={cx('grid gap-3 p-4 text-center', contBp ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
               <div>
                 <div className="text-sm text-subtle">{t('voucher.debit')} ({t('entry.head')})</div>
@@ -568,6 +688,7 @@ export default function VoucherEntry() {
                 <div className="text-lg font-bold tabular-nums text-primary">{paisa(totals.net)}</div>
               </div>
             </Card>
+            )}
           </>
         ) : (
           <Card className="overflow-x-auto p-4 xl:overflow-visible">
@@ -655,7 +776,7 @@ export default function VoucherEntry() {
           <div className="space-y-2">
             <ErrorBox error={warn} tone="warn" />
             <Button type="button" variant="secondary" onClick={() => run(lastAction, true)}>
-              {t('entry.duplicateConfirm')}
+              {t(warn.issues.some((x) => x.code === 'ADVANCE_UNSETTLED') ? 'advance.giveAnyway' : 'entry.duplicateConfirm')}
             </Button>
           </div>
         )}
@@ -690,7 +811,8 @@ export default function VoucherEntry() {
         <PayeeForm
           onSaved={(p) => {
             qc.setQueryData<Payee[]>(['payees'], (old) => [...(old ?? []).filter((x) => x.id !== p.id), p]);
-            if (newPayeeFor !== null) pickPayee(newPayeeFor, p.id, p);
+            if (newPayeeFor === -1) setAdv((a) => ({ ...a, payeeId: p.id, method: p.accountNo ? 'EFT' : 'CHEQUE' }));
+            else if (newPayeeFor !== null) pickPayee(newPayeeFor, p.id, p);
             setNewPayeeFor(null);
           }}
         />

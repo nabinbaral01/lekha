@@ -10,6 +10,19 @@ import { AuditService } from '../audit/audit.service';
 const str = (max = 200) => z.string().trim().max(max).optional();
 const source = { activityNo: str(50), componentNo: str(50), src1Agency: str(), src1Method: str(), src2Agency: str(), src2Method: str() };
 
+/** One bill: who, how much, which tax. */
+const billSchema = z.object({
+  payeeId: z.string().uuid(),
+  billNo: str(100),
+  billDateBs: zBsDate.optional().or(z.literal('').transform(() => undefined)),
+  gross: zPositiveAmount,
+  vatIncluded: z.boolean().default(false),
+  contingency: z.boolean().default(false),
+  taxCode: z.string().min(1),
+  tdsOverride: zAmount.optional(),
+  tdsOverrideReason: str(500),
+});
+
 const voucherSchema = z.object({
   type: z.enum(['NORMAL', 'ADJUSTMENT', 'REVERSAL']).default('NORMAL'),
   dateBs: zBsDate,
@@ -17,7 +30,27 @@ const voucherSchema = z.object({
   projectName: str(300),
   eftRef: str(100),
   narration: z.string().trim().min(1, 'E_NARRATION_REQUIRED').max(2000),
-  mode: z.enum(['PAYMENT', 'MANUAL', 'RECEIPT']),
+  mode: z.enum(['PAYMENT', 'MANUAL', 'RECEIPT', 'ADVANCE', 'SETTLEMENT']),
+  advance: z
+    .object({
+      payeeId: z.string().uuid(),
+      amount: zPositiveAmount,
+      dueBs: zBsDate.optional().or(z.literal('').transform(() => undefined)),
+      expenseAccountId: z.string().uuid().optional(),
+      bankAccountId: z.string().uuid().optional(),
+      paymentMethod: z.enum(['EFT', 'CHEQUE']).default('EFT'),
+    })
+    .optional(),
+  settlement: z
+    .object({
+      ...source,
+      advanceId: z.string().uuid(),
+      expenseAccountId: z.string().uuid().optional(),
+      bankAccountId: z.string().uuid().optional(),
+      returned: zAmount.refine((v) => v >= 0n, 'E_AMOUNT_INVALID').default(0),
+      payees: z.array(billSchema).max(50),
+    })
+    .optional(),
   receipt: z
     .object({
       revenueAccountId: z.string().uuid(),
@@ -38,17 +71,7 @@ const voucherSchema = z.object({
       contingencyBp: z.number().int().min(0).max(5000).optional(),
       payees: z
         .array(
-          z.object({
-            payeeId: z.string().uuid(),
-            billNo: str(100),
-            billDateBs: zBsDate.optional().or(z.literal('').transform(() => undefined)),
-            gross: zPositiveAmount,
-            vatIncluded: z.boolean().default(false),
-            contingency: z.boolean().default(false),
-            taxCode: z.string().min(1),
-            tdsOverride: zAmount.optional(),
-            tdsOverrideReason: str(500),
-          }),
+          billSchema,
         )
         .min(1)
         .max(50),
@@ -95,7 +118,8 @@ export class VouchersController {
   @Roles('SUPER_ADMIN', 'ACCOUNTANT')
   @Post('funds/:fundId/vouchers/preview')
   preview(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Body() body: unknown) {
-    return this.svc.preview(a, fundId, parse(voucherSchema, body) as VoucherInput);
+    const { voucherId } = parse(z.object({ voucherId: z.string().uuid().optional() }), body);
+    return this.svc.preview(a, fundId, parse(voucherSchema, body) as VoucherInput, voucherId);
   }
 
   @Roles('SUPER_ADMIN', 'ACCOUNTANT')
@@ -107,6 +131,11 @@ export class VouchersController {
   @Get('funds/:fundId/budget-position')
   budget(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Query() q: unknown) {
     return this.svc.budgetPosition(a, fundId, parse(fyQuery, q).fy);
+  }
+
+  @Get('funds/:fundId/advances')
+  advances(@CurrentActor() a: Actor, @Param('fundId', ParseUUIDPipe) fundId: string, @Query() q: unknown) {
+    return this.svc.advances(a, fundId, parse(fyQuery, q).fy);
   }
 
   @Get('funds/:fundId/account-balances')

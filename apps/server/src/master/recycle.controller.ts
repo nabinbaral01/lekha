@@ -34,11 +34,12 @@ const fromPlain = (model: string, rows: Row[]) => {
 /** Accounts and payees these vouchers need. */
 const refs = (vouchers: { lines: Row[]; payees: Row[] }[]) => [...new Set(vouchers.flatMap((v) => [...v.lines.map((l) => l.accountId as string), ...v.payees.flatMap((p) => (p.payeeId as string | null) ?? [])]))];
 
-/** For each voucher, every voucher that must move with it (itself included): payments and their tax deposits. */
+/** For each voucher, every voucher that must move with it (itself included): payments and their tax deposits,
+ * advances and their settlements. */
 function linked(vouchers: Snapshot['vouchers']): Map<string, string[]> {
   const group = new Map(vouchers.map((v) => [v.id, [v.id]]));
   for (const v of vouchers) {
-    for (const other of [...v.payees.map((p) => p.depositVoucherId as string | null), v.reversalOfId as string | null]) {
+    for (const other of [...v.payees.map((p) => p.depositVoucherId as string | null), v.reversalOfId as string | null, (v.advanceId as string | null | undefined) ?? null]) {
       const [x, y] = [group.get(v.id)!, other ? group.get(other) : undefined];
       if (!y || x === y) continue;
       x.push(...y);

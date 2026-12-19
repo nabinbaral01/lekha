@@ -42,6 +42,8 @@ export interface F203Data {
   budgetSubHead?: { code: string; nameNe: string; nameEn: string } | null;
   narration: string;
   mode?: string;
+  /** पेस्की फर्छ्यौट: the advance being settled. */
+  advance?: { number: number | null; dateBs: string; payees: { name: string; pan: string; bankName: string; accountNo: string }[] } | null;
   lines: F203Line[];
   payees: F203Payee[];
   totals: { debit: Money; credit: Money };
@@ -78,8 +80,11 @@ export function Form203({ v }: { v: F203Data }) {
   const lineAmt = (l: F203Line, side: 'DR' | 'CR') => (l.side === side ? money(l.amount) : '');
   // An income voucher pays nobody: its payer and receipt no. go into the narration, the payee table stays blank.
   const receipt = v.mode === 'RECEIPT' ? v.payees[0] : undefined;
-  const payees = receipt ? [] : v.payees;
-  const narration = digits(v.narration.trim().replace(/[।.]+$/, '') + (receipt ? ` — बुझाउने: ${receipt.name}${receipt.billNo ? `, रसिद नं. ${receipt.billNo}` : ''}` : ''));
+  // A settlement pays nobody for its bills (the advance did): only what is paid beyond the advance, to its holder.
+  const holder = v.mode === 'SETTLEMENT' ? v.advance?.payees[0] : undefined;
+  const extra = v.mode === 'SETTLEMENT' ? v.lines.find((l) => l.side === 'CR' && l.account.kind === 'BANK')?.amount : undefined;
+  const payees: F203Payee[] = receipt ? [] : v.mode === 'SETTLEMENT' ? (holder && extra ? [{ ...holder, sn: 1, net: extra } as F203Payee] : []) : v.payees;
+  const narration = digits(v.narration.trim().replace(/[।.]+$/, '') + (receipt ? ` — बुझाउने: ${receipt.name}${receipt.billNo ? `, रसिद नं. ${receipt.billNo}` : ''}` : holder ? ` — पेस्की: ${holder.name}, गो.भौ.नं. ${v.advance!.number ?? '-'}, मिति ${v.advance!.dateBs}` : ''));
   const payTotal = payees.reduce((s, p) => s + parseAmount(p.net), 0n);
   const blankLines = Math.max(0, MIN_LINE_ROWS - v.lines.length);
   const blankPayees = Math.max(0, MIN_PAYEE_ROWS - payees.length);

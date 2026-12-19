@@ -8,6 +8,7 @@ import { AppError, Conflict, NotFound } from '../common/errors';
 import type { Actor } from '../common/actor';
 import { adDate, assertPeriodOpen, findFiscalYear } from '../master/fiscal';
 import { accountBalance } from './ledger';
+import { settledOf } from './advances';
 import { VoucherInput, VouchersService } from './vouchers.service';
 
 /** A tax-deposit voucher's money comes from its payments, so only these can be corrected on it directly. */
@@ -100,6 +101,11 @@ export class CorrectionService {
         ? before.budgetOverrideReason
         : await this.vouchers.assertBudget(tx, { id: before.id, fiscalYearId: before.fiscalYearId, fundId: before.fundId, lines }, actor, opts.allowOverBudget ? opts.reason : undefined);
 
+    if (before.mode === 'ADVANCE') {
+      const { amount, settlements } = (await settledOf(tx, [before.id])).get(before.id)!;
+      if (amount > 0n && (input.mode !== 'ADVANCE' || c.total < amount || settlements[0].dateAd < c.dateAd)) throw new AppError('ADVANCE_HAS_SETTLEMENT', { amount: formatNepali(amount), number: String(settlements[0].number ?? '-'), date: settlements[0].dateBs });
+    }
+
     const links = this.depositLinks(before.payees, c.payees);
     await tx.voucherLine.deleteMany({ where: { voucherId: before.id } });
     await tx.voucherPayee.deleteMany({ where: { voucherId: before.id } });
@@ -107,7 +113,7 @@ export class CorrectionService {
       where: { id: before.id },
       data: {
         type: input.type, mode: input.mode, dateBs: input.dateBs, dateAd: c.dateAd, budgetSubHeadId: input.budgetSubHeadId ?? null, projectName: input.projectName ?? '', eftRef: input.eftRef ?? '',
-        narration: input.narration.trim(), totalAmount: c.total, contingencyBp: c.contingencyBp, budgetOverrideReason: override, version: { increment: 1 },
+        narration: input.narration.trim(), totalAmount: c.total, contingencyBp: c.contingencyBp, ...c.advance, budgetOverrideReason: override, version: { increment: 1 },
         lines: { createMany: { data: c.lines } },
         payees: { createMany: { data: c.payees.map((p) => ({ ...p, depositVoucherId: links.get(p.sn) ?? null })) } },
       },
@@ -188,6 +194,7 @@ function describe(v: Full, accounts: Map<string, LedgerAccount>, subs: Map<strin
     }),
     payees: v.payees.map((p) => [p.name, p.billNo && `बिल ${p.billNo}`, p.billDateBs, formatNepali(p.gross), p.vatIncluded && 'मू.अ.कर', p.contingency && 'कन्टिन्जेन्सी', p.tds > 0n && `कर ${formatNepali(p.tds)}`, p.tdsOverrideReason].filter(Boolean).join(' · ')),
     narration: [v.narration],
+    due: some(v.dueBs),
     subHead: some(v.budgetSubHeadId && subs.get(v.budgetSubHeadId)),
     projectName: some(v.projectName),
     eftRef: some(v.eftRef),

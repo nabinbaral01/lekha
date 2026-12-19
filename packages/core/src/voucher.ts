@@ -73,6 +73,32 @@ export function buildPaymentLines(p: PaymentModeInput): LineLike[] {
   return lines;
 }
 
+/**
+ * पेस्की फर्छ्यौट: how much of an advance a set of bills and returned money clears.
+ * Bills (less tax withheld) and money put back count against what is still with the person. If the bills are more, the
+ * office pays the rest; if less, the rest stays with the person. Throws an error code when it cannot be.
+ */
+export function settleAdvance(x: { gross: Paisa; tds: Paisa; returned: Paisa; outstanding: Paisa }): { settled: Paisa; extra: Paisa; left: Paisa } {
+  if (x.outstanding <= 0n) throw new Error('ADVANCE_CLOSED');
+  if (x.gross <= 0n && x.returned <= 0n) throw new Error('ADVANCE_NOTHING');
+  const cleared = x.gross - x.tds + x.returned;
+  if (x.returned > 0n && cleared > x.outstanding) throw new Error('ADVANCE_RETURN_TOO_MUCH');
+  const settled = cleared < x.outstanding ? cleared : x.outstanding;
+  return { settled, extra: cleared - settled, left: x.outstanding - settled };
+}
+
+/** Dr Expense (bills) / Dr Bank (returned) / Cr Advance / Cr TDS payable / Cr Bank (paid beyond the advance). */
+export function buildSettlementLines(p: { expenseAccountId: string; bankAccountId: string; tdsAccountId: string; advanceAccountId: string; gross: Paisa; tds: Paisa; returned: Paisa; settled: Paisa; extra: Paisa }): LineLike[] {
+  const all: LineLike[] = [
+    { side: 'DR', accountKind: 'EXPENSE', accountId: p.expenseAccountId, amount: p.gross },
+    { side: 'DR', accountKind: 'BANK', accountId: p.bankAccountId, amount: p.returned },
+    { side: 'CR', accountKind: 'ADVANCE', accountId: p.advanceAccountId, amount: p.settled },
+    { side: 'CR', accountKind: 'TDS_PAYABLE', accountId: p.tdsAccountId, amount: p.tds },
+    { side: 'CR', accountKind: 'BANK', accountId: p.bankAccountId, amount: p.extra },
+  ];
+  return all.filter((l) => l.amount > 0n);
+}
+
 /** Tax deposit: Dr TDS payable / Cr Bank. */
 export function buildTaxDepositLines(tdsAccountId: string, bankAccountId: string, amount: Paisa): LineLike[] {
   return [

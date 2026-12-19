@@ -271,6 +271,20 @@ export function VoucherView() {
           )}
         </div>
       )}
+      {v.mode === 'SETTLEMENT' && v.advanceId && (
+        <div className="no-print mx-auto mb-3 max-w-[1100px] text-sm">
+          <Link className="text-primary hover:underline" to={`${base}/vouchers/${v.advanceId}`}>
+            {t('advance.open')} →
+          </Link>
+        </div>
+      )}
+      {v.mode === 'ADVANCE' && v.status === 'APPROVED' && (
+        <div className="no-print mx-auto mb-3 max-w-[1100px] text-sm">
+          <Link className="text-primary hover:underline" to={`${base}/advance`}>
+            {t('advance.register')} →
+          </Link>
+        </div>
+      )}
       <Form203 v={v} />
       <VoucherHistory id={v.id as string} />
       <PrintFooter />

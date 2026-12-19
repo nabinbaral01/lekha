@@ -10,6 +10,7 @@ import { BudgetStatement, CashBook, ConsolidatedCashBook, FundDashboard, NextPha
 import Admin, { AuditPage } from './pages/Admin';
 import IncomePage from './pages/Income';
 import SalaryPage from './pages/Salary';
+import { AdvancesPage } from './pages/Advances';
 import { ConsolidatedGeneralLedger, ConsolidatedTabs, ConsolidatedTrialBalance, GeneralLedger, TrialBalance } from './pages/Ledger';
 
 export default function App() {
@@ -36,7 +37,7 @@ export default function App() {
           <Route path="trial-balance" element={<TrialBalance />} />
           <Route path="budget-statement" element={<BudgetStatement />} />
           <Route path="tds" element={<TdsPage />} />
-          <Route path="advance" element={<NextPhase titleKey="nav.advance" />} />
+          <Route path="advance" element={<AdvancesPage />} />
           <Route path="reports" element={<NextPhase titleKey="nav.reports" />} />
         </Route>
         {(can.admin || user.role === 'AUDITOR') && (

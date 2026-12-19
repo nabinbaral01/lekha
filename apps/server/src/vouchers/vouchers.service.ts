@@ -1,11 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AccountKind, LedgerAccount, Prisma, Side, VoucherType } from '@prisma/client';
 import {
-  amountInWords, buildPaymentLines, buildTaxDepositLines, computeContingency, computeTds, formatNepali, isValidPan, LineLike, parseBs, toDevanagariDigits, validateLines,
+  amountInWords, buildPaymentLines, buildSettlementLines, buildTaxDepositLines, computeContingency, computeTds, formatNepali, isValidPan, LineLike, parseBs, settleAdvance, validateLines,
   ValidationIssue, voucherTotals,
 } from '@pa/core';
 import { PrismaService, Tx } from '../prisma.service';
 import { depositNarration } from './numbering';
+import { listAdvances, settledOf } from './advances';
 import { AuditService } from '../audit/audit.service';
 import { AppError, Conflict, Forbidden, NotFound } from '../common/errors';
 import type { Actor } from '../common/actor';
@@ -53,7 +54,11 @@ export interface VoucherInput {
   projectName?: string;
   eftRef?: string;
   narration: string;
-  mode: 'PAYMENT' | 'MANUAL' | 'RECEIPT';
+  mode: 'PAYMENT' | 'MANUAL' | 'RECEIPT' | 'ADVANCE' | 'SETTLEMENT';
+  /** पेस्की given to one person. */
+  advance?: { payeeId: string; amount: bigint; dueBs?: string; expenseAccountId?: string; bankAccountId?: string; paymentMethod: 'EFT' | 'CHEQUE' };
+  /** पेस्की फर्छ्यौट: bills (all on one head) and/or money returned to the bank. */
+  settlement?: SourceCols & { advanceId: string; expenseAccountId?: string; bankAccountId?: string; payees: PaymentPayeeInput[]; returned: bigint };
   /** आम्दानी: money received into the bank (or cash) against an income head of this fund's source. */
   receipt?: {
     revenueAccountId: string;
@@ -87,6 +92,7 @@ interface Composed {
   payees: PayeeData[];
   total: bigint;
   contingencyBp: number;
+  advance: { advanceId: string | null; dueBs: string; advanceHeadId: string | null };
   warnings: ValidationIssue[];
 }
 
@@ -167,10 +173,14 @@ export class VouchersService {
     let lines: (LineLike & SourceCols)[] = [];
     let payees: PayeeData[] = [];
     let contingencyBp = 0;
+    const advance: Composed['advance'] = { advanceId: null, dueBs: '', advanceHeadId: null };
 
-    if (input.mode === 'PAYMENT') {
-      const p = input.payment;
-      if (!p || !p.payees.length) throw fail('PAYMENT_PAYEE_REQUIRED');
+    if (input.mode === 'PAYMENT' || input.mode === 'SETTLEMENT') {
+      // The bills of a settlement follow the same rules as a payment's, but nobody is paid from the bank for them.
+      const s = input.mode === 'SETTLEMENT' ? input.settlement : undefined;
+      if (input.mode === 'SETTLEMENT' && !s) throw fail('ADVANCE_NOT_FOUND');
+      const p = s ? { ...s, expenseAccountId: s.expenseAccountId ?? '', paymentMethod: 'CHEQUE' as const, contingencyBp: undefined } : input.payment;
+      if (!p || (!s && !p.payees.length)) throw fail('PAYMENT_PAYEE_REQUIRED');
       const bank = p.bankAccountId
         ? (await this.accountsById(tx, orgId, [p.bankAccountId])).get(p.bankAccountId)
         : await this.defaultAccount(tx, orgId, 'BANK', 'BANK_ACCOUNT_REQUIRED');
@@ -246,10 +256,54 @@ export class VouchersService {
         contingency = { accountId: (await this.contingencyAccount(tx, orgId)).id, amount };
       }
       const src: SourceCols = { activityNo: p.activityNo || head?.activityNo, componentNo: p.componentNo, src1Agency: p.src1Agency, src1Method: p.src1Method, src2Agency: p.src2Agency, src2Method: p.src2Method };
+      let built: LineLike[];
+      if (s) {
+        const adv = await tx.voucher.findFirst({ where: { id: s.advanceId, orgId, fundId, mode: 'ADVANCE', status: 'APPROVED' }, include: { lines: true } });
+        if (!adv) throw fail('ADVANCE_NOT_FOUND');
+        if (dateAd < adv.dateAd) throw fail('ADVANCE_SETTLED_BEFORE_GIVEN', { date: adv.dateBs });
+        const outstanding = adv.totalAmount - (await settledOf(tx, [adv.id], voucherId)).get(adv.id)!.amount;
+        let r: ReturnType<typeof settleAdvance>;
+        try {
+          r = settleAdvance({ gross, tds, returned: s.returned, outstanding });
+        } catch (e) {
+          throw fail((e as Error).message);
+        }
+        advance.advanceId = adv.id;
+        built = buildSettlementLines({ expenseAccountId: p.expenseAccountId, bankAccountId: bank.id, tdsAccountId: tdsAcc.id, advanceAccountId: adv.lines.find((l) => l.accountKind === 'ADVANCE')!.accountId, gross, tds, returned: s.returned, ...r });
+      } else built = buildPaymentLines({ expenseAccountId: p.expenseAccountId, bankAccountId: bank.id, tdsAccountId: tdsAcc.id, bill: gross, tds, contingency });
       // Activity/component belong to the expense head only; funding source applies to every line.
-      lines = buildPaymentLines({ expenseAccountId: p.expenseAccountId, bankAccountId: bank.id, tdsAccountId: tdsAcc.id, bill: gross, tds, contingency }).map((l) =>
+      lines = built.map((l) =>
         l.accountKind === 'EXPENSE' ? { ...l, ...src } : { ...l, src1Agency: src.src1Agency, src1Method: src.src1Method, src2Agency: src.src2Agency, src2Method: src.src2Method },
       );
+    } else if (input.mode === 'ADVANCE') {
+      const a = input.advance;
+      const payee = a && (await tx.payee.findFirst({ where: { id: a.payeeId, orgId } }));
+      if (!a || !payee) throw fail('PAYEE_NOT_FOUND');
+      const bank = a.bankAccountId ? (await this.accountsById(tx, orgId, [a.bankAccountId])).get(a.bankAccountId) : await this.defaultAccount(tx, orgId, 'BANK', 'BANK_ACCOUNT_REQUIRED');
+      if (!bank || bank.kind !== 'BANK' || !bank.active) throw fail('BANK_ACCOUNT_REQUIRED');
+      const account = await this.defaultAccount(tx, orgId, 'ADVANCE', 'ADVANCE_ACCOUNT_MISSING');
+      if (a.paymentMethod === 'EFT' && !payee.accountNo) issues.push({ code: 'PAYEE_BANK_REQUIRED', line: 1, params: { name: payee.name } });
+      if (a.dueBs && adDate(a.dueBs) < dateAd) throw fail('ADVANCE_DUE_BEFORE');
+      if (a.expenseAccountId) {
+        const head = (await this.accountsById(tx, orgId, [a.expenseAccountId])).get(a.expenseAccountId);
+        if (!head || head.kind !== 'EXPENSE' || head.nature !== fund.nature || (head.source && head.source !== fund.source)) throw fail('PAYMENT_EXPENSE_HEAD_REQUIRED');
+      }
+      // Until the last advance is settled, another should not be given: warned about, then the user decides.
+      if (!input.confirmDuplicate) {
+        const others = await tx.voucher.findMany({ where: { orgId, mode: 'ADVANCE', status: 'APPROVED', payees: { some: { payeeId: payee.id } }, ...(voucherId ? { id: { not: voucherId } } : {}) }, select: { id: true, number: true, dateBs: true, totalAmount: true } });
+        const settled = await settledOf(tx, others.map((o) => o.id));
+        for (const o of others) {
+          const left = o.totalAmount - settled.get(o.id)!.amount;
+          if (left > 0n) warnings.push({ code: 'ADVANCE_UNSETTLED', params: { name: payee.name, amount: formatNepali(left), number: String(o.number ?? '-'), date: o.dateBs } });
+        }
+      }
+      advance.dueBs = a.dueBs ?? '';
+      advance.advanceHeadId = a.expenseAccountId ?? null;
+      lines = [
+        { side: 'DR', accountKind: 'ADVANCE', accountId: account.id, amount: a.amount },
+        { side: 'CR', accountKind: 'BANK', accountId: bank.id, amount: a.amount },
+      ];
+      payees = [{ sn: 1, payeeId: payee.id, name: payee.name, pan: payee.pan, bankName: [payee.bankName, payee.bankBranch].filter(Boolean).join(', '), accountNo: payee.accountNo, billNo: '', gross: a.amount, tds: 0n, net: a.amount, eftRef: '' }];
     } else if (input.mode === 'RECEIPT') {
       const r = input.receipt;
       if (!r) throw fail('RECEIPT_REQUIRED');
@@ -294,7 +348,7 @@ export class VouchersService {
       if (acc.kind === 'EXPENSE' && acc.source && acc.source !== fund.source) issues.push({ code: 'HEAD_SOURCE_MISMATCH', line: i + 1, params: { account: `${acc.code} ${acc.nameNe}` } });
       if (acc.kind === 'REVENUE' && acc.source !== fund.source) issues.push({ code: 'INCOME_SOURCE_MISMATCH', line: i + 1, params: { account: `${acc.code} ${acc.nameNe}` } });
     });
-    if (input.mode === 'PAYMENT' && lines[0]?.accountKind !== 'EXPENSE') issues.push({ code: 'PAYMENT_EXPENSE_HEAD_REQUIRED' });
+    if ((input.mode === 'PAYMENT' || input.settlement?.payees.length) && lines[0]?.accountKind !== 'EXPENSE') issues.push({ code: 'PAYMENT_EXPENSE_HEAD_REQUIRED' });
     issues.push(...validateLines(lines).filter((i) => !(i.code === 'LINE_ACCOUNT_REQUIRED' && issues.some((x) => x.code === i.code && x.line === i.line))));
     if (issues.length) throw invalid(issues);
     if (warnings.length) throw new AppError('VOUCHER_WARNINGS', {}, HttpStatus.CONFLICT, warnings);
@@ -304,6 +358,7 @@ export class VouchersService {
       dateAd,
       total: voucherTotals(lines).debit,
       contingencyBp,
+      advance,
       warnings,
       payees,
       lines: lines.map((l, i) => ({
@@ -369,12 +424,13 @@ export class VouchersService {
 
   // ───────────────────────────── commands ─────────────────────────────
 
-  async preview(actor: Actor, fundId: string, input: VoucherInput) {
-    const c = await this.compose(this.prisma, actor.orgId, fundId, input);
+  /** voucherId: the voucher being changed, so it is not compared with itself. */
+  async preview(actor: Actor, fundId: string, input: VoucherInput, voucherId?: string) {
+    const c = await this.compose(this.prisma, actor.orgId, fundId, input, voucherId);
     const accs = await this.accountsById(this.prisma, actor.orgId, c.lines.map((l) => l.accountId));
     return {
       total: c.total,
-      ...this.words(c.total, c.lines, input.type, c.contingencyBp > 0),
+      ...this.words(c.total, input.mode === 'SETTLEMENT' ? [] : c.lines, input.type, c.contingencyBp > 0),
       lines: c.lines.map((l) => ({ ...l, account: this.accountView(accs.get(l.accountId)!) })),
       payees: c.payees,
     };
@@ -398,6 +454,7 @@ export class VouchersService {
           narration: input.narration.trim(),
           totalAmount: c.total,
           contingencyBp: c.contingencyBp,
+          ...c.advance,
           preparedById: actor.userId,
           lines: { createMany: { data: c.lines } },
           payees: { createMany: { data: c.payees } },
@@ -448,6 +505,7 @@ export class VouchersService {
           narration: input.narration.trim(),
           totalAmount: c.total,
           contingencyBp: c.contingencyBp,
+          ...c.advance,
           version: { increment: 1 },
           lines: { createMany: { data: c.lines } },
           payees: { createMany: { data: c.payees } },
@@ -513,6 +571,15 @@ export class VouchersService {
     if (v.mode === 'TAX_DEPOSIT') {
       const rows = await tx.voucherPayee.aggregate({ where: { depositVoucherId: v.id }, _sum: { tds: true } });
       if ((rows._sum.tds ?? 0n) !== v.totalAmount) throw fail('TAX_DEPOSIT_MISMATCH');
+    }
+
+    if (v.mode === 'SETTLEMENT') {
+      // Another settlement may have been finalised since this one was written.
+      const adv = await tx.voucher.findFirst({ where: { id: v.advanceId ?? '', mode: 'ADVANCE', status: 'APPROVED' }, select: { id: true, totalAmount: true } });
+      if (!adv) throw fail('ADVANCE_NOT_FOUND');
+      const left = adv.totalAmount - (await settledOf(tx, [adv.id])).get(adv.id)!.amount;
+      const credit = (kind: AccountKind) => v.lines.reduce((s, l) => (l.side === 'CR' && l.accountKind === kind ? s + l.amount : s), 0n);
+      if (credit('ADVANCE') > left || (credit('BANK') > 0n && credit('ADVANCE') !== left)) throw Conflict('ADVANCE_CHANGED', { left: formatNepali(left) });
     }
 
     await tx.voucherCounter.upsert({ where: { fundId_fiscalYearId: { fundId: v.fundId, fiscalYearId: v.fiscalYearId } }, create: { fundId: v.fundId, fiscalYearId: v.fiscalYearId }, update: {} });
@@ -701,7 +768,8 @@ export class VouchersService {
       fiscalYear: { id: fy.id, code: fy.code },
       budgetSubHead: subHead,
       totals: { debit, credit },
-      ...this.words(v.totalAmount, v.lines, v.type, v.contingencyBp > 0),
+      ...this.words(v.totalAmount, v.mode === 'SETTLEMENT' ? [] : v.lines, v.type, v.contingencyBp > 0),
+      advance: v.advanceId ? await this.prisma.voucher.findFirst({ where: { id: v.advanceId, orgId: actor.orgId }, select: { id: true, number: true, dateBs: true, totalAmount: true, payees: { select: { name: true, pan: true, bankName: true, accountNo: true }, take: 1 } } }) : null,
       lines: v.lines.map((l) => ({ ...l, account: this.accountView(accs.get(l.accountId)!) })),
       signatures: {
         prepared: { ...users.get(v.preparedById), at: v.preparedAt },
@@ -762,6 +830,12 @@ export class VouchersService {
   }
 
   /** Per-head budget position for the entry screen (live remaining budget). */
+  /** पेस्की of a fund: what was given, settled and is still out. */
+  async advances(actor: Actor, fundId: string, fiscalYearId: string) {
+    await this.fundOf(this.prisma, actor.orgId, fundId);
+    return listAdvances(this.prisma, actor.orgId, fundId, fiscalYearId);
+  }
+
   async budgetPosition(actor: Actor, fundId: string, fiscalYearId: string) {
     const fund = await this.fundOf(this.prisma, actor.orgId, fundId);
     const heads = await this.prisma.ledgerAccount.findMany({ where: { orgId: actor.orgId, kind: 'EXPENSE', nature: fund.nature, active: true, OR: [{ source: null }, { source: fund.source }] }, orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });

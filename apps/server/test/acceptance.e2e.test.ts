@@ -809,6 +809,117 @@ test('cash book of a source: capital and recurrent merged, for every user, summi
   expect((await as('lekha').get(`/reports/cash-book?fy=${fy}`)).status).toBe(403); // all funds: admin and auditor only
 });
 
+describe('पेस्की', () => {
+  type Line = { side: string; accountKind: string; amount: string };
+  const url = () => `/funds/${fund}/vouchers`;
+  const give = (amount: string, dateBs = '2083.03.01', more: object = {}) => ({ dateBs, narration: 'तालिम खर्चका लागि पेस्की', mode: 'ADVANCE', advance: { payeeId: payee.person, amount, dueBs: '2083.03.20', expenseAccountId: head['कार्यालय संचालन'], ...more } });
+  const settle = (advanceId: string, gross: string | null, returned = '0', dateBs = '2083.03.10', more: object = {}) => ({
+    dateBs, narration: 'पेस्की फर्छ्यौट', mode: 'SETTLEMENT', confirmDuplicate: true,
+    settlement: { advanceId, returned, ...(gross ? { expenseAccountId: head['कार्यालय संचालन'] } : {}), payees: gross ? [{ payeeId: payee.firm, gross, vatIncluded: false, taxCode: 'NON_VAT_FIRM' }] : [], ...more },
+  });
+  const post = async (body: object) => {
+    const c = await as('lekha').post(url(), body);
+    if (c.status !== 201) throw new Error(JSON.stringify(c.body));
+    const a = await as('lekha').post(`/vouchers/${c.body.id}/approve`);
+    if (a.status !== 201) throw new Error(JSON.stringify(a.body));
+    return (await as('lekha').get(`/vouchers/${c.body.id}`)).body;
+  };
+  const lines = (v: { lines: Line[] }) => v.lines.map((l) => [l.side, l.accountKind, l.amount]);
+  const code = async (body: object) => (await as('lekha').post(url(), body)).body;
+  const state = async () => (await as('auditor').get(`/funds/${fund}/advances?fy=${fy}`)).body as { unnamed: string; advances: { id: string; name: string; outstanding: string; settled: string; settlements: unknown[]; head: { nameNe: string } }[] };
+  const find = async (id: string) => (await state()).advances.find((a) => a.id === id)!;
+  const spent = async () => (await as('lekha').get(`/funds/${fund}/budget-position?fy=${fy}`)).body.find((h: { id: string }) => h.id === head['कार्यालय संचालन']).spent as string;
+  const cents = (x: string) => BigInt(x.replace('.', ''));
+  let adv: { id: string };
+
+  test('giving: Dr advance / Cr bank, no expense; the cash book shows it under पेस्की दिएको', async () => {
+    const [bank, exp] = [cents(await bankBalance()), await spent()];
+    expect((await code(give('50000', '2083.03.01', { dueBs: '2083.02.30' }))).code).toBe('ADVANCE_DUE_BEFORE');
+    const v = await post(give('50000'));
+    adv = v;
+    expect(lines(v)).toEqual([['DR', 'ADVANCE', '50000.00'], ['CR', 'BANK', '50000.00']]);
+    expect(v).toMatchObject({ mode: 'ADVANCE', dueBs: '2083.03.20' });
+    expect([bank - cents(await bankBalance()), await spent()]).toEqual([5000000n, exp]);
+    expect(await find(v.id)).toMatchObject({ name: 'राम बहादुर लिम्बु', outstanding: '50000.00', settled: '0.00', head: { nameNe: 'कार्यालय संचालन' } });
+    const row = (await as('admin').get(`/reports/cash-book/${fund}?fy=${fy}`)).body.months.flatMap((m: { rows: { voucherId: string }[] }) => m.rows).find((r: { voucherId: string }) => r.voucherId === v.id);
+    expect(row).toMatchObject({ advanceGiven: '50000.00', budgetExpense: '0.00', bankCr: '50000.00' });
+  });
+
+  test('a second advance to the same person is warned about until the first is settled', async () => {
+    const w = await code(give('1000'));
+    expect(w.code).toBe('VOUCHER_WARNINGS');
+    expect(w.issues[0]).toMatchObject({ code: 'ADVANCE_UNSETTLED', params: { amount: '50,000.00' } });
+    const c = await as('lekha').post(url(), { ...give('1000'), confirmDuplicate: true });
+    expect(c.status).toBe(201);
+    await as('lekha').post(`/vouchers/${c.body.id}/cancel`, { reason: 'cleanup' }).expect(201);
+  });
+
+  test('partly settled by a bill: expense and tax now, the rest stays with the person', async () => {
+    expect((await code(settle(adv.id, '10000', '0', '2083.02.30'))).code).toBe('ADVANCE_SETTLED_BEFORE_GIVEN');
+    expect((await code(settle(adv.id, null))).code).toBe('ADVANCE_NOTHING');
+    expect((await code(settle(payee.firm, '10000'))).code).toBe('ADVANCE_NOT_FOUND');
+    expect((await code(settle(adv.id, '10000', '0', '2083.03.10', { expenseAccountId: undefined }))).code).toBe('VOUCHER_INVALID');
+    const [bank, exp] = [cents(await bankBalance()), cents(await spent())];
+    const v = await post(settle(adv.id, '20000'));
+    expect(lines(v)).toEqual([['DR', 'EXPENSE', '20000.00'], ['CR', 'ADVANCE', '19700.00'], ['CR', 'TDS_PAYABLE', '300.00']]);
+    expect(v.advance).toMatchObject({ id: adv.id, payees: [{ name: 'राम बहादुर लिम्बु' }] });
+    expect([bank - cents(await bankBalance()), cents(await spent()) - exp]).toEqual([0n, 2000000n]);
+    expect(await find(adv.id)).toMatchObject({ settled: '19700.00', outstanding: '30300.00' });
+    const due = (await as('lekha').get(`/funds/${fund}/tds/pending?fy=${fy}`)).body as { voucherId: string; tds: string }[];
+    expect(due.find((r) => r.voucherId === v.id)?.tds).toBe('300.00'); // the tax is deposited like any other
+  });
+
+  test('money returned; and a settlement overtaken by another is refused when finalised', async () => {
+    expect((await code(settle(adv.id, '10000', '20451'))).code).toBe('ADVANCE_RETURN_TOO_MUCH');
+    const late = (await as('lekha').post(url(), settle(adv.id, null, '30000'))).body;
+    const bank = cents(await bankBalance());
+    const v = await post(settle(adv.id, null, '10300'));
+    expect(lines(v)).toEqual([['DR', 'BANK', '10300.00'], ['CR', 'ADVANCE', '10300.00']]);
+    expect(cents(await bankBalance()) - bank).toBe(1030000n);
+    expect((await as('lekha').post(`/vouchers/${late.id}/approve`)).body).toMatchObject({ code: 'ADVANCE_CHANGED', params: { left: '20,000.00' } });
+    await as('lekha').post(`/vouchers/${late.id}/cancel`, { reason: 'cleanup' }).expect(201);
+  });
+
+  test('bills above the advance: the bank pays the rest, the advance is closed', async () => {
+    const bank = cents(await bankBalance());
+    const v = await post(settle(adv.id, '30000', '0', '2083.03.12'));
+    expect(lines(v)).toEqual([['DR', 'EXPENSE', '30000.00'], ['CR', 'ADVANCE', '20000.00'], ['CR', 'TDS_PAYABLE', '450.00'], ['CR', 'BANK', '9550.00']]);
+    expect(bank - cents(await bankBalance())).toBe(955000n);
+    const a = await find(adv.id);
+    expect(a).toMatchObject({ settled: '50000.00', outstanding: '0.00' });
+    expect(a.settlements).toHaveLength(3);
+    expect((await code(settle(adv.id, '5'))).code).toBe('ADVANCE_CLOSED');
+    expect((await state()).unnamed).toBe('0.00'); // the page agrees with the ledger
+    expect((await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body.balanced).toBe(true);
+  });
+
+  test('corrections: a payment that was really an advance; a settled advance stays large enough', async () => {
+    await as('admin').patch('/organization', { editFinalised: true });
+    const correct = async (id: string, body: object) => as('admin').put(`/vouchers/${id}/correct`, { ...body, version: (await as('admin').get(`/vouchers/${id}`)).body.version, reason: 'पेस्की हो', password: 'Admin12345', allowNegative: true });
+    expect((await correct(adv.id, give('49999'))).body.code).toBe('ADVANCE_HAS_SETTLEMENT');
+    expect((await correct(adv.id, give('50000', '2083.03.11'))).body.code).toBe('ADVANCE_HAS_SETTLEMENT');
+    expect((await correct(adv.id, give('50000', '2083.02.25'))).status).toBe(200);
+
+    const exempt = { payeeId: payee.person, gross: '2000', vatIncluded: false, taxCode: 'EXEMPT', tdsOverrideReason: 'पेस्की भएकाले' };
+    const exp = cents(await spent());
+    const p = await post({ dateBs: '2083.03.02', narration: 'पर्व पूजाका लागि पेस्की', mode: 'PAYMENT', confirmDuplicate: true, payment: { expenseAccountId: head['कार्यालय संचालन'], payees: [exempt] } });
+    expect(cents(await spent()) - exp).toBe(200000n);
+    expect((await correct(p.id, { ...give('2000', '2083.03.02'), confirmDuplicate: true })).status).toBe(200);
+    expect(cents(await spent())).toBe(exp);
+    expect(await find(p.id)).toMatchObject({ outstanding: '2000.00' });
+    await as('admin').patch('/organization', { editFinalised: false });
+  });
+
+  test('the recycle bin keeps an advance and its settlements together', async () => {
+    const bin = (await as('admin').post('/recycle-bin', { password: 'Admin12345' })).body.id;
+    const r = await as('admin').post(`/recycle-bin/${bin}/restore`, { ids: [adv.id] });
+    expect(r.body.count).toBe(5); // the advance, its three settlements and the cancelled one
+    expect(await find(adv.id)).toMatchObject({ outstanding: '0.00' });
+    await as('admin').post(`/recycle-bin/${bin}/restore`).expect(201);
+    expect((await as('admin').get('/audit/verify')).body.intact).toBe(true);
+  });
+});
+
 // Last on purpose: it leaves the shared bank account below zero.
 test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
   const amount = '999999999';
