@@ -107,7 +107,7 @@ export class CorrectionService {
       where: { id: before.id },
       data: {
         type: input.type, mode: input.mode, dateBs: input.dateBs, dateAd: c.dateAd, budgetSubHeadId: input.budgetSubHeadId ?? null, projectName: input.projectName ?? '', eftRef: input.eftRef ?? '',
-        narration: input.narration.trim(), totalAmount: c.total, budgetOverrideReason: override, version: { increment: 1 },
+        narration: input.narration.trim(), totalAmount: c.total, contingencyBp: c.contingencyBp, budgetOverrideReason: override, version: { increment: 1 },
         lines: { createMany: { data: c.lines } },
         payees: { createMany: { data: c.payees.map((p) => ({ ...p, depositVoucherId: links.get(p.sn) ?? null })) } },
       },

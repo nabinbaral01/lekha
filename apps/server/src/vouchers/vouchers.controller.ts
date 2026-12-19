@@ -35,6 +35,7 @@ const voucherSchema = z.object({
       expenseAccountId: z.string().uuid(),
       bankAccountId: z.string().uuid().optional(),
       paymentMethod: z.enum(['EFT', 'CHEQUE']).default('EFT'),
+      contingencyBp: z.number().int().min(0).max(5000).optional(),
       payees: z
         .array(
           z.object({

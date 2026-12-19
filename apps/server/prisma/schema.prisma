@@ -213,6 +213,7 @@ model LedgerAccount {
   accountNo  String      @default("")
   active     Boolean     @default(true)
   sortOrder  Int         @default(0)
+  contingencyBp Int? // EXPENSE, internal capital only: this head may use contingency, at this rate (400 = 4%)
 
   @@unique([orgId, kind, code, activityNo])
 }
@@ -321,6 +322,7 @@ model Voucher {
   eftRef          String        @default("")
   narration       String
   totalAmount     BigInt
+  contingencyBp   Int           @default(0) // rate used by this payment; 0 = no contingency
   budgetOverrideReason String?
   reversalOfId    String?
 

@@ -739,6 +739,46 @@ test('salary: categories, workers and months can be added, edited and removed, a
   expect(JSON.stringify(await books())).toBe(before);
 });
 
+/** The office's paper voucher of 2083.06.15: खानेपानी टंकी मर्मत 9,42,281 = tax 12,081 + contingency 32,215 + bank 8,97,985. */
+test('contingency on an internal capital head: figures of the paper voucher, only where it is ticked', async () => {
+  const acc = (await as('admin').post('/accounts', { kind: 'EXPENSE', code: '31159', activityNo: '77', nameNe: 'खानेपानी टंकी मर्मत', nameEn: 'Water tank repair', nature: 'CAPITAL' })).body;
+  await as('admin').post('/budget-entries', { fiscalYearId: fy, fundId: capitalFund, type: 'APPROPRIATION', accountId: acc.id, amount: '2000000', note: 'test' }).expect(201);
+  const form = (contingencyBp?: number, more: object = {}) => ({ dateBs: '2083.03.15', narration: 'टंकी मर्मत', mode: 'PAYMENT', confirmDuplicate: true, payment: { expenseAccountId: acc.id, contingencyBp, payees: [{ payeeId: payee.vatFirm, gross: '910066', vatIncluded: true, taxCode: 'VAT_SUPPLIER' }], ...more } });
+  const url = `/funds/${capitalFund}/vouchers`;
+  expect((await as('lekha').post(url, form(400))).body.code).toBe('CONTINGENCY_NOT_ALLOWED');
+  expect((await as('lekha').patch(`/accounts/${acc.id}`, { contingencyBp: 400 })).status).toBe(403);
+  expect((await as('admin').patch(`/accounts/${head['कार्यालय संचालन']}`, { contingencyBp: 400 })).body.code).toBe('CONTINGENCY_NOT_ALLOWED'); // चालु
+  expect((await as('admin').patch(`/accounts/${acc.id}`, { contingencyBp: 400 })).body.contingencyBp).toBe(400);
+  expect((await as('lekha').get(`/funds/${capitalFund}/budget-position?fy=${fy}`)).body.find((h: { id: string }) => h.id === acc.id).contingencyBp).toBe(400);
+
+  const pre = (await as('lekha').post(`${url}/preview`, form(400))).body;
+  expect(pre.total).toBe('942281.00');
+  const made = (await as('lekha').post(url, form(400))).body;
+  const v = (await as('admin').get(`/vouchers/${made.id}`)).body;
+  const lines = v.lines.map((l: { side: string; accountKind: string; amount: string }) => [l.side, l.accountKind, l.amount]);
+  expect(lines).toEqual([['DR', 'EXPENSE', '942281.00'], ['CR', 'BANK', '897985.00'], ['CR', 'TDS_PAYABLE', '12081.00'], ['CR', 'DEPOSIT', '32215.00']]);
+  expect(v).toMatchObject({ contingencyBp: 400, totals: { debit: '942281.00', credit: '942281.00' } });
+  expect(v.payees[0]).toMatchObject({ gross: '910066.00', net: '897985.00' });
+  expect(v.wordsEn).toBe((await as('lekha').post(`${url}/preview`, form())).body.wordsEn); // the payee's amount, as without contingency
+
+  expect((await as('lekha').post(`/vouchers/${v.id}/approve`, { allowNegative: true })).body.status).toBe('APPROVED');
+  const h = (await as('lekha').get(`/funds/${capitalFund}/budget-position?fy=${fy}`)).body.find((x: { id: string }) => x.id === acc.id);
+  expect(h).toMatchObject({ spent: '942281.00', remaining: '1057719.00' });
+  const held = (await as('admin').get('/accounts')).body.find((a: { code: string }) => a.code === 'CONTINGENCY');
+  const balance = async () => (await as('lekha').get(`/funds/${capitalFund}/account-balances?fy=${fy}`)).body.find((a: { id: string }) => a.id === held.id).balance;
+  expect(await balance()).toBe('-32215.00'); // still owed to the work, lying in the bank
+  expect((await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body.balanced).toBe(true);
+
+  // Another rate, and a correction that takes it off again.
+  expect((await as('lekha').post(`${url}/preview`, form(250))).body.total).toBe('930201.00'); // 20,134.20 → 20,135
+  await as('admin').patch('/organization', { editFinalised: true });
+  const c = await as('admin').put(`/vouchers/${v.id}/correct`, { ...form(), version: (await as('admin').get(`/vouchers/${v.id}`)).body.version, reason: 'कन्टिन्जेन्सी नलाग्ने', password: 'Admin12345', allowNegative: true });
+  expect(c.status).toBe(200);
+  expect((await as('admin').get(`/vouchers/${v.id}`)).body).toMatchObject({ contingencyBp: 0, totalAmount: '910066.00' });
+  expect(await balance()).toBe('0.00');
+  await as('admin').patch('/organization', { editFinalised: false });
+});
+
 // Last on purpose: it leaves the shared bank account below zero.
 test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
   const amount = '999999999';

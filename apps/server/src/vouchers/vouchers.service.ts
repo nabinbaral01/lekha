@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AccountKind, LedgerAccount, Prisma, Side, VoucherType } from '@prisma/client';
 import {
-  amountInWords, buildPaymentLines, buildTaxDepositLines, computeTds, formatNepali, isValidPan, LineLike, parseBs, toDevanagariDigits, validateLines,
+  amountInWords, buildPaymentLines, buildTaxDepositLines, computeContingency, computeTds, formatNepali, isValidPan, LineLike, parseBs, toDevanagariDigits, validateLines,
   ValidationIssue, voucherTotals,
 } from '@pa/core';
 import { PrismaService, Tx } from '../prisma.service';
@@ -65,6 +65,8 @@ export interface VoucherInput {
     expenseAccountId: string;
     bankAccountId?: string;
     paymentMethod: 'EFT' | 'CHEQUE';
+    /** Contingency rate in basis points; absent or 0 = none. */
+    contingencyBp?: number;
     payees: PaymentPayeeInput[];
   };
   lines?: LineInput[];
@@ -82,6 +84,7 @@ interface Composed {
   lines: LineData[];
   payees: PayeeData[];
   total: bigint;
+  contingencyBp: number;
   warnings: ValidationIssue[];
 }
 
@@ -127,6 +130,14 @@ export class VouchersService {
     return list[0];
   }
 
+  /** कन्टिन्जेन्सी: the liability that holds what was kept back. Made when first needed. */
+  private async contingencyAccount(tx: Tx, orgId: string) {
+    const key = { orgId, kind: 'DEPOSIT' as const, code: 'CONTINGENCY', activityNo: '' };
+    const found = await tx.ledgerAccount.findUnique({ where: { orgId_kind_code_activityNo: key } });
+    if (found?.active) return found;
+    return tx.ledgerAccount.upsert({ where: { orgId_kind_code_activityNo: key }, create: { ...key, nameNe: 'कन्टिन्जेन्सी', nameEn: 'Contingency', sortOrder: 5 }, update: { active: true } });
+  }
+
   /** Tax rule in force for a code on a date (latest effectiveFrom <= date). */
   async taxRuleOn(tx: Tx, orgId: string, code: string, dateAd: Date) {
     const rule = await tx.taxRule.findFirst({ where: { orgId, code, effectiveFromAd: { lte: dateAd } }, orderBy: { effectiveFromAd: 'desc' } });
@@ -153,6 +164,7 @@ export class VouchersService {
     const warnings: ValidationIssue[] = [];
     let lines: (LineLike & SourceCols)[] = [];
     let payees: PayeeData[] = [];
+    let contingencyBp = 0;
 
     if (input.mode === 'PAYMENT') {
       const p = input.payment;
@@ -221,9 +233,16 @@ export class VouchersService {
         });
       }
       const head = (await this.accountsById(tx, orgId, [p.expenseAccountId])).get(p.expenseAccountId);
+      let contingency: { accountId: string; amount: bigint } | undefined;
+      if (p.contingencyBp) {
+        if (fund.source !== 'INTERNAL' || fund.nature !== 'CAPITAL' || !head?.contingencyBp) throw fail('CONTINGENCY_NOT_ALLOWED', { account: head ? `${head.code} ${head.nameNe}` : '' });
+        contingencyBp = p.contingencyBp;
+        const { contingency: amount } = computeContingency({ bills: p.payees.map((x) => ({ bill: x.gross, vatIncluded: x.vatIncluded })), rateBp: contingencyBp, vatRateBp: org.vatRateBp, rounding: org.tdsRounding });
+        contingency = { accountId: (await this.contingencyAccount(tx, orgId)).id, amount };
+      }
       const src: SourceCols = { activityNo: p.activityNo || head?.activityNo, componentNo: p.componentNo, src1Agency: p.src1Agency, src1Method: p.src1Method, src2Agency: p.src2Agency, src2Method: p.src2Method };
       // Activity/component belong to the expense head only; funding source applies to every line.
-      lines = buildPaymentLines({ expenseAccountId: p.expenseAccountId, bankAccountId: bank.id, tdsAccountId: tdsAcc.id, bill: gross, tds }).map((l) =>
+      lines = buildPaymentLines({ expenseAccountId: p.expenseAccountId, bankAccountId: bank.id, tdsAccountId: tdsAcc.id, bill: gross, tds, contingency }).map((l) =>
         l.accountKind === 'EXPENSE' ? { ...l, ...src } : { ...l, src1Agency: src.src1Agency, src1Method: src.src1Method, src2Agency: src.src2Agency, src2Method: src.src2Method },
       );
     } else if (input.mode === 'RECEIPT') {
@@ -279,6 +298,7 @@ export class VouchersService {
       fiscalYearId: fy.id,
       dateAd,
       total: voucherTotals(lines).debit,
+      contingencyBp,
       warnings,
       payees,
       lines: lines.map((l, i) => ({
@@ -349,7 +369,7 @@ export class VouchersService {
     const accs = await this.accountsById(this.prisma, actor.orgId, c.lines.map((l) => l.accountId));
     return {
       total: c.total,
-      ...this.words(c.total, c.lines, input.type),
+      ...this.words(c.total, c.lines, input.type, c.contingencyBp > 0),
       lines: c.lines.map((l) => ({ ...l, account: this.accountView(accs.get(l.accountId)!) })),
       payees: c.payees,
     };
@@ -372,6 +392,7 @@ export class VouchersService {
           eftRef: input.eftRef ?? '',
           narration: input.narration.trim(),
           totalAmount: c.total,
+          contingencyBp: c.contingencyBp,
           preparedById: actor.userId,
           lines: { createMany: { data: c.lines } },
           payees: { createMany: { data: c.payees } },
@@ -421,6 +442,7 @@ export class VouchersService {
           eftRef: input.eftRef ?? '',
           narration: input.narration.trim(),
           totalAmount: c.total,
+          contingencyBp: c.contingencyBp,
           version: { increment: 1 },
           lines: { createMany: { data: c.lines } },
           payees: { createMany: { data: c.payees } },
@@ -648,15 +670,16 @@ export class VouchersService {
    * (TDS credit; on a reversal the withheld TDS is the debit). A tax-deposit voucher withholds nothing itself,
    * so it keeps its full amount.
    */
-  private words(total: bigint, lines: { side: string; accountKind?: string; amount: bigint | number }[], type?: string) {
+  private words(total: bigint, lines: { side: string; accountKind?: string; amount: bigint | number }[], type?: string, contingency = false) {
     const side = type === 'REVERSAL' ? 'DR' : 'CR';
-    const tds = lines.reduce((s, l) => (l.accountKind === 'TDS_PAYABLE' && l.side === side ? s + BigInt(l.amount) : s), 0n);
+    // What the payee receives: neither the tax nor the contingency kept back.
+    const tds = lines.reduce((s, l) => ((l.accountKind === 'TDS_PAYABLE' || (contingency && l.accountKind === 'DEPOSIT')) && l.side === side ? s + BigInt(l.amount) : s), 0n);
     const paid = total > tds ? total - tds : total;
     return { wordsNe: amountInWords(paid, 'ne'), wordsEn: amountInWords(paid, 'en') };
   }
 
   accountView(a: LedgerAccount) {
-    return { id: a.id, kind: a.kind, code: a.code, activityNo: a.activityNo, nameNe: a.nameNe, nameEn: a.nameEn, folioNo: a.folioNo, source: a.source };
+    return { id: a.id, kind: a.kind, code: a.code, activityNo: a.activityNo, nameNe: a.nameNe, nameEn: a.nameEn, folioNo: a.folioNo, source: a.source, contingencyBp: a.contingencyBp };
   }
 
   async get(actor: Actor, id: string) {
@@ -673,7 +696,7 @@ export class VouchersService {
       fiscalYear: { id: fy.id, code: fy.code },
       budgetSubHead: subHead,
       totals: { debit, credit },
-      ...this.words(v.totalAmount, v.lines, v.type),
+      ...this.words(v.totalAmount, v.lines, v.type, v.contingencyBp > 0),
       lines: v.lines.map((l) => ({ ...l, account: this.accountView(accs.get(l.accountId)!) })),
       signatures: {
         prepared: { ...users.get(v.preparedById), at: v.preparedAt },

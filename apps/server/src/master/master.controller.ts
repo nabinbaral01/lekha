@@ -148,6 +148,7 @@ export class MasterController {
     accountNo: str(50).optional(),
     active: z.boolean().optional(),
     sortOrder: z.number().int().optional(),
+    contingencyBp: z.number().int().min(1).max(5000).nullish(),
   });
 
   @Roles('SUPER_ADMIN')
@@ -171,6 +172,7 @@ export class MasterController {
     return this.prisma.$transaction(async (tx) => {
       const before = await tx.ledgerAccount.findFirst({ where: { id, orgId: a.orgId } });
       if (!before) throw NotFound();
+      if (p.contingencyBp && (before.kind !== 'EXPENSE' || before.nature !== 'CAPITAL' || before.source === 'GRANT')) throw new AppError('CONTINGENCY_NOT_ALLOWED', { account: `${before.code} ${before.nameNe}` });
       const used = await tx.voucherLine.count({ where: { accountId: id } });
       // A used head cannot change code or capital/recurrent classification (it would rewrite history).
       if (used && ((p.code && p.code !== before.code) || (p.nature !== undefined && p.nature !== before.nature) || (p.source !== undefined && p.source !== before.source))) throw Conflict('ACCOUNT_IN_USE');

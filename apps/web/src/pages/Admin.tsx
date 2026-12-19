@@ -13,6 +13,7 @@ import { Breadcrumb } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { BankFields } from '../components/BankFields';
 import { PayeeForm } from '../components/PayeeForm';
+import { ContingencySetting, usesContingency } from '../components/Contingency';
 import { RemovePayee } from '../components/RemovePayee';
 import { ChangesReport, CorrectionSettings } from '../components/Revisions';
 import { RecycleBin } from '../components/RecycleBin';
@@ -323,6 +324,8 @@ function BudgetTab() {
   const [imp, setImp] = useState<{ file: string; rows: BudgetRow[]; plan: ImportPlanRow[]; applied: boolean } | null>(null);
   const is = useSave();
   const fundName = name(meta?.funds.find((x) => x.id === fundId));
+  const contingency = usesContingency(meta?.funds.find((x) => x.id === fundId));
+  const chosen = (heads.data ?? []).find((h) => h.id === f.accountId);
   const exportXlsx = () =>
     downloadXlsx(
       `budget-${fundName}-${fy?.code.replace('/', '-')}.xlsx`,
@@ -395,6 +398,11 @@ function BudgetTab() {
               {headOpts}
             </Select>
           </Field>
+          {contingency && chosen && (
+            <Field label={t('contingency.allow')} hint={t('contingency.allowHint')}>
+              <ContingencySetting key={chosen.id} head={chosen} />
+            </Field>
+          )}
           {f.type === 'TRANSFER' && (
             <Field label={t('admin.toHead')}>
               <Select value={f.toAccountId} onChange={(e) => setF({ ...f, toAccountId: e.target.value })}>
@@ -437,6 +445,7 @@ function BudgetTab() {
             <tr>
               <th className="px-3 py-2">{t('voucher.code')}</th>
               <th className="px-3 py-2">{t('voucher.headName')}</th>
+              {contingency && <th className="px-3 py-2">{t('contingency.title')}</th>}
               <th className="px-3 py-2 text-right">{t('common.allocated')}</th>
               <th className="px-3 py-2 text-right">{t('common.spent')}</th>
               <th className="px-3 py-2 text-right">{t('common.remaining')}</th>
@@ -451,6 +460,7 @@ function BudgetTab() {
                   {h.activityNo && `/${digits(h.activityNo)}`}
                 </td>
                 <td className="px-3 py-2">{name(h)}</td>
+                {contingency && <td className="px-3 py-1"><ContingencySetting head={h} /></td>}
                 <td className="num px-3 py-2">{money(h.allocated)}</td>
                 <td className="num px-3 py-2">{money(h.spent)}</td>
                 <td className="num px-3 py-2">{money(h.remaining)}</td>

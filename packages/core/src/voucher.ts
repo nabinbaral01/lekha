@@ -58,15 +58,18 @@ export interface PaymentModeInput {
   tdsAccountId: string;
   bill: Paisa;
   tds: Paisa;
+  /** Kept back for contingency, charged to the head on top of the bill. */
+  contingency?: { accountId: string; amount: Paisa };
 }
 
-/** Simple "Payment" mode -> Dr Expense (gross) / Cr Bank (net) / Cr TDS payable (tax). */
+/** Simple "Payment" mode -> Dr Expense (gross + contingency) / Cr Bank (net) / Cr TDS payable (tax) / Cr contingency. */
 export function buildPaymentLines(p: PaymentModeInput): LineLike[] {
   const lines: LineLike[] = [
-    { side: 'DR', accountKind: 'EXPENSE', accountId: p.expenseAccountId, amount: p.bill },
+    { side: 'DR', accountKind: 'EXPENSE', accountId: p.expenseAccountId, amount: p.bill + (p.contingency?.amount ?? 0n) },
     { side: 'CR', accountKind: 'BANK', accountId: p.bankAccountId, amount: p.bill - p.tds },
   ];
   if (p.tds > 0n) lines.push({ side: 'CR', accountKind: 'TDS_PAYABLE', accountId: p.tdsAccountId, amount: p.tds });
+  if (p.contingency && p.contingency.amount > 0n) lines.push({ side: 'CR', accountKind: 'DEPOSIT', accountId: p.contingency.accountId, amount: p.contingency.amount });
   return lines;
 }
 

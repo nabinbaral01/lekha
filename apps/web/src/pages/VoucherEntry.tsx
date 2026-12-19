@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Eye, Plus, Save, Trash2, UserPlus } from 'lucide-react';
-import { computeTds, formatNepali, parseAmount, toLatinDigits, TdsRounding } from '@pa/core';
+import { computeContingency, computeTds, formatNepali, parseAmount, toLatinDigits, TdsRounding } from '@pa/core';
 import { api, ApiError, post, put } from '../lib/api';
 import { useSession } from '../lib/session';
 import { useFmt } from '../lib/prefs';
@@ -12,6 +12,7 @@ import { FundCrumb, useFund } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { Form203, F203Data } from '../components/Form203';
 import { PayeeForm } from '../components/PayeeForm';
+import { contingencyFor, ContingencySection, percentToBp, usesContingency } from '../components/Contingency';
 import { CorrectDialog } from '../components/CorrectDialog';
 import { RemovePayee } from '../components/RemovePayee';
 import { TaxDepositSection, useTaxDeposit } from '../components/TaxDeposit';
@@ -78,10 +79,11 @@ export default function VoucherEntry() {
   const [rows, setRows] = useState<PayRow[]>([emptyPay()]);
   const [lines, setLines] = useState<ManualLine[]>([emptyLine('DR'), emptyLine('CR')]);
   const deposit = useTaxDeposit();
+  const [cont, setCont] = useState(contingencyFor());
   const [version, setVersion] = useState<number | undefined>();
   const [err, setErr] = useState<unknown>(null);
   // An error message is about what was sent: once the user edits the form again, it no longer applies.
-  useEffect(() => setErr(null), [h, pay, rows, lines, mode, deposit.value]);
+  useEffect(() => setErr(null), [h, pay, rows, lines, mode, deposit.value, cont]);
   const [warn, setWarn] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<F203Data | null>(null);
@@ -107,6 +109,7 @@ export default function VoucherEntry() {
     setH({ type: v.type, dateBs: v.dateBs, budgetSubHeadId: v.budgetSubHeadId ?? '', projectName: v.projectName, eftRef: v.eftRef, narration: v.narration });
     if (v.mode === 'PAYMENT') {
       setMode('PAYMENT');
+      setCont({ on: v.contingencyBp > 0, rate: v.contingencyBp ? String(v.contingencyBp / 100) : '' });
       const exp = v.lines.find((l: { accountKind: string }) => l.accountKind === 'EXPENSE');
       setPay({ expenseAccountId: exp?.accountId ?? null, paymentMethod: v.payees.every((p: { accountNo: string }) => p.accountNo) ? 'EFT' : 'CHEQUE', activityNo: exp?.activityNo ?? '', componentNo: exp?.componentNo ?? '', src1Agency: exp?.src1Agency ?? '', src1Method: exp?.src1Method ?? '', src2Agency: exp?.src2Agency ?? '', src2Method: exp?.src2Method ?? '' });
       setRows(
@@ -145,6 +148,13 @@ export default function VoucherEntry() {
     }
     return { gross, tds, net: gross - tds };
   }, [rows, meta]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Contingency: charged to the head on top of the bills; the payee's money does not change.
+  const contBp = cont.on && usesContingency(fund) ? percentToBp(cont.rate) ?? 0 : 0;
+  const contingency = useMemo(
+    () => computeContingency({ bills: rows.map((r) => ({ bill: amt(r.gross) ?? 0n, vatIncluded: r.vatIncluded })), rateBp: contBp, vatRateBp: meta?.org.vatRateBp, rounding: meta?.org.tdsRounding as TdsRounding | undefined }),
+    [rows, contBp, meta],
+  );
+  const expense = totals.gross + contingency.contingency;
   const manualTotals = useMemo(() => {
     let dr = 0n;
     let cr = 0n;
@@ -164,7 +174,7 @@ export default function VoucherEntry() {
   // Correcting a finalised voucher (reached through CorrectVoucher): its own amount is already counted as spent.
   const correcting = existing.data?.status === 'APPROVED' && !!meta?.org.editFinalised;
   const alreadySpent = correcting ? (existing.data.lines as { accountKind: string; accountId: string; amount: string }[]).filter((l) => l.accountKind === 'EXPENSE' && l.accountId === pay.expenseAccountId).reduce((s, l) => s + parseAmount(l.amount), 0n) : 0n;
-  const remainingAfter = head ? parseAmount(head.remaining) + alreadySpent - totals.gross : null;
+  const remainingAfter = head ? parseAmount(head.remaining) + alreadySpent - expense : null;
 
   const payeeById = (pid: string | null) => payees.data?.find((p) => p.id === pid);
   const pickPayee = (i: number, pid: string, fresh?: Payee) => {
@@ -188,6 +198,7 @@ export default function VoucherEntry() {
       ? {
           payment: {
             ...pay,
+            ...(contBp ? { contingencyBp: contBp } : {}),
             payees: rows.map((r) => ({
               payeeId: r.payeeId,
               billNo: r.billNo,
@@ -332,7 +343,12 @@ export default function VoucherEntry() {
                     // the chosen head always stays in the list.
                     items={(heads.data ?? []).filter((x) => allHeads || !narrowed || x.id === pay.expenseAccountId || x.source === fund.source || parseAmount(x.allocated) !== 0n)}
                     value={pay.expenseAccountId}
-                    onChange={(v) => setPay({ ...pay, expenseAccountId: v })}
+                    onChange={(v) => {
+                      setPay({ ...pay, expenseAccountId: v });
+                      // The new head decides: ticked with its own rate, or not used.
+                      const picked = heads.data?.find((x) => x.id === v);
+                      setCont((c) => (picked?.contingencyBp ? { on: true, rate: contingencyFor(picked).rate } : { ...c, on: false }));
+                    }}
                     getKey={(x) => x.id}
                     getLabel={headLabel}
                     placeholder={t('entry.chooseHead')}
@@ -498,17 +514,31 @@ export default function VoucherEntry() {
               <Plus className="h-4 w-4" /> {t('entry.addPayee')}
             </Button>
 
+            {usesContingency(fund) && head && (head.contingencyBp || cont.on ? (
+              <Card className="p-4">
+                <ContingencySection value={cont} onChange={(v) => setCont(v.on && !v.rate ? { on: true, rate: contingencyFor(head).rate } : v)} base={contingency.base} amount={contingency.contingency} expense={expense} />
+              </Card>
+            ) : (
+              <p className="px-1 text-xs text-subtle">{t('contingency.notAllowed')}</p>
+            ))}
+
             {h.type === 'NORMAL' && (
               <Card className="p-4">
                 {correcting ? <p className="text-sm text-subtle">{t('correct.taxHelp')}</p> : <TaxDepositSection value={deposit.value} onChange={deposit.change} tds={totals.tds} paymentDate={h.dateBs} />}
               </Card>
             )}
 
-            <Card className="grid grid-cols-3 gap-3 p-4 text-center">
+            <Card className={cx('grid gap-3 p-4 text-center', contBp ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
               <div>
                 <div className="text-sm text-subtle">{t('voucher.debit')} ({t('entry.head')})</div>
-                <div className="text-lg font-semibold tabular-nums">{paisa(totals.gross)}</div>
+                <div className="text-lg font-semibold tabular-nums">{paisa(expense)}</div>
               </div>
+              {contBp > 0 && (
+                <div>
+                  <div className="text-sm text-subtle">{t('contingency.title')}</div>
+                  <div className="text-lg font-semibold tabular-nums">{paisa(contingency.contingency)}</div>
+                </div>
+              )}
               <div>
                 <div className="text-sm text-subtle">{t('entry.tds')}</div>
                 <div className="text-lg font-semibold tabular-nums">{paisa(totals.tds)}</div>

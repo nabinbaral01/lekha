@@ -63,6 +63,20 @@ export function computeTds(input: TdsInput): TdsResult {
   return { taxableBase, vat: vatIncluded ? bill - taxableBase : 0n, tds, net: bill - tds };
 }
 
+/**
+ * कन्टिन्जेन्सी on a payment: a percentage of the cost without VAT, all bills together, rounded like the tax.
+ * The office's paper: bill 9,10,066 with VAT, 4% → 32,215; charged to the head on top of the bill.
+ */
+export function computeContingency(input: { bills: { bill: Paisa; vatIncluded: boolean }[]; rateBp: number; vatRateBp?: number; rounding?: TdsRounding }): { base: Paisa; contingency: Paisa } {
+  const { rateBp } = input;
+  if (!Number.isInteger(rateBp) || rateBp < 0 || rateBp > 10000) throw new Error('Invalid contingency rate');
+  const mode = input.rounding ?? 'UP_RUPEE';
+  const den = 10000n + BigInt(input.vatRateBp ?? 1300);
+  const num = input.bills.reduce((s, b) => s + b.bill * (b.vatIncluded ? 10000n : den), 0n);
+  if (num < 0n) throw new Error('Bill amount cannot be negative');
+  return { base: roundRational(num, den, 1n, 'PAISA'), contingency: rateBp === 0 ? 0n : roundRational(num * BigInt(rateBp), den * 10000n, mode === 'PAISA' ? 1n : 100n, mode) };
+}
+
 /** Rate in basis points -> "1.5%" */
 export function formatRate(bp: number): string {
   return `${(bp / 100).toString()}%`;
