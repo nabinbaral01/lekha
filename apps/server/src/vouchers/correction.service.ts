@@ -186,7 +186,7 @@ function describe(v: Full, accounts: Map<string, LedgerAccount>, subs: Map<strin
       const extra = [l.activityNo !== (a?.activityNo ?? '') ? l.activityNo : '', l.componentNo, l.src1Agency, l.src1Method, l.src2Agency, l.src2Method].filter(Boolean).join(', ');
       return `${l.side === 'DR' ? 'डे.' : 'क्रे.'} ${a?.nameNe ?? ''}${code}: ${formatNepali(l.amount)}${extra ? ` [${extra}]` : ''}`;
     }),
-    payees: v.payees.map((p) => [p.name, p.billNo && `बिल ${p.billNo}`, p.billDateBs, formatNepali(p.gross), p.vatIncluded && 'मू.अ.कर', p.tds > 0n && `कर ${formatNepali(p.tds)}`, p.tdsOverrideReason].filter(Boolean).join(' · ')),
+    payees: v.payees.map((p) => [p.name, p.billNo && `बिल ${p.billNo}`, p.billDateBs, formatNepali(p.gross), p.vatIncluded && 'मू.अ.कर', p.contingency && 'कन्टिन्जेन्सी', p.tds > 0n && `कर ${formatNepali(p.tds)}`, p.tdsOverrideReason].filter(Boolean).join(' · ')),
     narration: [v.narration],
     subHead: some(v.budgetSubHeadId && subs.get(v.budgetSubHeadId)),
     projectName: some(v.projectName),

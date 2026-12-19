@@ -44,6 +44,7 @@ const voucherSchema = z.object({
             billDateBs: zBsDate.optional().or(z.literal('').transform(() => undefined)),
             gross: zPositiveAmount,
             vatIncluded: z.boolean().default(false),
+            contingency: z.boolean().default(false),
             taxCode: z.string().min(1),
             tdsOverride: zAmount.optional(),
             tdsOverrideReason: str(500),

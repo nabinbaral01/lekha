@@ -72,15 +72,15 @@ export function ContingencySetting({ head }: { head: BudgetHead }) {
   );
 }
 
-/** The choice on one voucher. */
-export interface ContingencyChoice { on: boolean; rate: string }
-export const contingencyFor = (head?: BudgetHead): ContingencyChoice => ({ on: !!head?.contingencyBp, rate: head?.contingencyBp ? String(head.contingencyBp / 100) : '' });
+/** A head's own rate as the voucher form shows it. */
+export const contingencyRate = (head?: BudgetHead) => (head?.contingencyBp ? String(head.contingencyBp / 100) : '');
 
 /**
+ * Shown once a bill is ticked for contingency.
  * कन्टिन्जेन्सी: kept back from the head on top of the bill, as a percentage of the cost without VAT.
  * Dr expense (bill + contingency) / Cr contingency; it stays in the bank until spent on the work.
  */
-export function ContingencySection({ value, onChange, base, amount, expense }: { value: ContingencyChoice; onChange: (v: ContingencyChoice) => void; base: bigint; amount: bigint; expense: bigint }) {
+export function ContingencySection({ rate, onRate, base, amount, expense }: { rate: string; onRate: (v: string) => void; base: bigint; amount: bigint; expense: bigint }) {
   const { t } = useTranslation();
   const { paisa } = useFmt();
   return (
@@ -91,15 +91,9 @@ export function ContingencySection({ value, onChange, base, amount, expense }: {
           {t('contingency.title')}: <b className="tabular-nums text-fg">{paisa(amount)}</b>
         </span>
       </div>
-      <label className="flex items-center gap-2">
-        <input type="checkbox" className="h-4 w-4" checked={value.on} onChange={(e) => onChange({ ...value, on: e.target.checked })} />
-        {t('contingency.use')}
-      </label>
-      {value.on && (
-        <>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field required label={t('contingency.rate')}>
-              <Input inputMode="decimal" className="text-right" invalid={percentToBp(value.rate) === null} value={value.rate} onChange={(e) => onChange({ ...value, rate: e.target.value })} />
+              <Input inputMode="decimal" className="text-right" invalid={percentToBp(rate) === null} value={rate} onChange={(e) => onRate(e.target.value)} />
             </Field>
             <Field label={t('contingency.base')}>
               <div className="py-2 text-right tabular-nums">{paisa(base)}</div>
@@ -117,8 +111,6 @@ export function ContingencySection({ value, onChange, base, amount, expense }: {
             </tbody>
           </table>
           <p className="text-xs text-subtle">{t('contingency.help')}</p>
-        </>
-      )}
     </div>
   );
 }

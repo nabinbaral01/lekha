@@ -12,7 +12,7 @@ import { FundCrumb, useFund } from '../components/Layout';
 import { BsDateInput } from '../components/BsDateInput';
 import { Form203, F203Data } from '../components/Form203';
 import { PayeeForm } from '../components/PayeeForm';
-import { contingencyFor, ContingencySection, percentToBp, usesContingency } from '../components/Contingency';
+import { contingencyRate, ContingencySection, percentToBp, usesContingency } from '../components/Contingency';
 import { CorrectDialog } from '../components/CorrectDialog';
 import { RemovePayee } from '../components/RemovePayee';
 import { TaxDepositSection, useTaxDeposit } from '../components/TaxDeposit';
@@ -24,6 +24,7 @@ interface PayRow {
   billDateBs: string;
   gross: string;
   vatIncluded: boolean;
+  contingency: boolean;
   taxCode: string;
   override: boolean;
   tdsOverride: string;
@@ -40,7 +41,7 @@ interface ManualLine {
   src2Agency: string;
   src2Method: string;
 }
-const emptyPay = (): PayRow => ({ payeeId: null, billNo: '', billDateBs: '', gross: '', vatIncluded: false, taxCode: 'NON_VAT_FIRM', override: false, tdsOverride: '', tdsOverrideReason: '' });
+const emptyPay = (): PayRow => ({ payeeId: null, billNo: '', billDateBs: '', gross: '', vatIncluded: false, contingency: false, taxCode: 'NON_VAT_FIRM', override: false, tdsOverride: '', tdsOverrideReason: '' });
 const emptyLine = (side: 'DR' | 'CR'): ManualLine => ({ side, accountId: null, amount: '', activityNo: '', componentNo: '', src1Agency: '', src1Method: '', src2Agency: '', src2Method: '' });
 
 const amt = (s: string): bigint | null => {
@@ -79,11 +80,11 @@ export default function VoucherEntry() {
   const [rows, setRows] = useState<PayRow[]>([emptyPay()]);
   const [lines, setLines] = useState<ManualLine[]>([emptyLine('DR'), emptyLine('CR')]);
   const deposit = useTaxDeposit();
-  const [cont, setCont] = useState(contingencyFor());
+  const [contRate, setContRate] = useState('');
   const [version, setVersion] = useState<number | undefined>();
   const [err, setErr] = useState<unknown>(null);
   // An error message is about what was sent: once the user edits the form again, it no longer applies.
-  useEffect(() => setErr(null), [h, pay, rows, lines, mode, deposit.value, cont]);
+  useEffect(() => setErr(null), [h, pay, rows, lines, mode, deposit.value, contRate]);
   const [warn, setWarn] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [preview, setPreview] = useState<F203Data | null>(null);
@@ -109,12 +110,12 @@ export default function VoucherEntry() {
     setH({ type: v.type, dateBs: v.dateBs, budgetSubHeadId: v.budgetSubHeadId ?? '', projectName: v.projectName, eftRef: v.eftRef, narration: v.narration });
     if (v.mode === 'PAYMENT') {
       setMode('PAYMENT');
-      setCont({ on: v.contingencyBp > 0, rate: v.contingencyBp ? String(v.contingencyBp / 100) : '' });
+      setContRate(v.contingencyBp ? String(v.contingencyBp / 100) : '');
       const exp = v.lines.find((l: { accountKind: string }) => l.accountKind === 'EXPENSE');
       setPay({ expenseAccountId: exp?.accountId ?? null, paymentMethod: v.payees.every((p: { accountNo: string }) => p.accountNo) ? 'EFT' : 'CHEQUE', activityNo: exp?.activityNo ?? '', componentNo: exp?.componentNo ?? '', src1Agency: exp?.src1Agency ?? '', src1Method: exp?.src1Method ?? '', src2Agency: exp?.src2Agency ?? '', src2Method: exp?.src2Method ?? '' });
       setRows(
-        v.payees.map((p: { payeeId: string; billNo: string; billDateBs: string; gross: string; vatIncluded: boolean; taxCode: string; tds: string; tdsOverrideReason: string | null }) => ({
-          payeeId: p.payeeId, billNo: p.billNo, billDateBs: p.billDateBs, gross: p.gross, vatIncluded: p.vatIncluded, taxCode: p.taxCode ?? 'NON_VAT_FIRM',
+        v.payees.map((p: { payeeId: string; billNo: string; billDateBs: string; gross: string; vatIncluded: boolean; contingency: boolean; taxCode: string; tds: string; tdsOverrideReason: string | null }) => ({
+          payeeId: p.payeeId, billNo: p.billNo, billDateBs: p.billDateBs, gross: p.gross, vatIncluded: p.vatIncluded, contingency: !!p.contingency, taxCode: p.taxCode ?? 'NON_VAT_FIRM',
           override: !!p.tdsOverrideReason && p.taxCode !== 'EXEMPT', tdsOverride: p.tds, tdsOverrideReason: p.tdsOverrideReason ?? '',
         })),
       );
@@ -149,9 +150,10 @@ export default function VoucherEntry() {
     return { gross, tds, net: gross - tds };
   }, [rows, meta]); // eslint-disable-line react-hooks/exhaustive-deps
   // Contingency: charged to the head on top of the bills; the payee's money does not change.
-  const contBp = cont.on && usesContingency(fund) ? percentToBp(cont.rate) ?? 0 : 0;
+  const counted = usesContingency(fund) && rows.some((r) => r.contingency);
+  const contBp = counted ? percentToBp(contRate) ?? 0 : 0;
   const contingency = useMemo(
-    () => computeContingency({ bills: rows.map((r) => ({ bill: amt(r.gross) ?? 0n, vatIncluded: r.vatIncluded })), rateBp: contBp, vatRateBp: meta?.org.vatRateBp, rounding: meta?.org.tdsRounding as TdsRounding | undefined }),
+    () => computeContingency({ bills: rows.filter((r) => r.contingency).map((r) => ({ bill: amt(r.gross) ?? 0n, vatIncluded: r.vatIncluded })), rateBp: contBp, vatRateBp: meta?.org.vatRateBp, rounding: meta?.org.tdsRounding as TdsRounding | undefined }),
     [rows, contBp, meta],
   );
   const expense = totals.gross + contingency.contingency;
@@ -205,6 +207,7 @@ export default function VoucherEntry() {
               billDateBs: r.billDateBs,
               gross: toLatinDigits(r.gross),
               vatIncluded: r.vatIncluded,
+              contingency: counted && r.contingency,
               taxCode: r.taxCode,
               ...(r.override ? { tdsOverride: toLatinDigits(r.tdsOverride || '0') } : {}),
               ...(r.override || r.taxCode === 'EXEMPT' ? { tdsOverrideReason: r.tdsOverrideReason } : {}),
@@ -345,9 +348,10 @@ export default function VoucherEntry() {
                     value={pay.expenseAccountId}
                     onChange={(v) => {
                       setPay({ ...pay, expenseAccountId: v });
-                      // The new head decides: ticked with its own rate, or not used.
+                      // Each head has its own contingency rate, or none at all.
                       const picked = heads.data?.find((x) => x.id === v);
-                      setCont((c) => (picked?.contingencyBp ? { on: true, rate: contingencyFor(picked).rate } : { ...c, on: false }));
+                      setContRate(contingencyRate(picked));
+                      if (!picked?.contingencyBp) setRows((rs) => rs.map((r) => ({ ...r, contingency: false })));
                     }}
                     getKey={(x) => x.id}
                     getLabel={headLabel}
@@ -471,6 +475,24 @@ export default function VoucherEntry() {
                         <input type="checkbox" className="h-4 w-4" checked={r.override} onChange={(e) => setRow(i, { override: e.target.checked, tdsOverride: c ? formatNepali(c.tds).replace(/,/g, '') : '' })} />
                         {t('entry.overrideTds')}
                       </label>
+                      {usesContingency(fund) && (
+                        <div>
+                          <label className={cx('flex items-center gap-2', !head?.contingencyBp && !r.contingency && 'text-subtle')}>
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4"
+                              checked={r.contingency}
+                              disabled={!head?.contingencyBp && !r.contingency}
+                              onChange={(e) => {
+                                setRow(i, { contingency: e.target.checked });
+                                if (!contRate) setContRate(contingencyRate(head));
+                              }}
+                            />
+                            {t('contingency.use')} {(r.contingency ? contRate : contingencyRate(head)) && `(${digits(r.contingency ? contRate : contingencyRate(head))}%)`}
+                          </label>
+                          {!head?.contingencyBp && !r.contingency && <p className="text-xs text-subtle">{t(head ? 'contingency.notAllowed' : 'contingency.headFirst')}</p>}
+                        </div>
+                      )}
                     </div>
                   </div>
                   {(r.override || r.taxCode === 'EXEMPT') && (
@@ -514,13 +536,11 @@ export default function VoucherEntry() {
               <Plus className="h-4 w-4" /> {t('entry.addPayee')}
             </Button>
 
-            {usesContingency(fund) && head && (head.contingencyBp || cont.on ? (
+            {counted && (
               <Card className="p-4">
-                <ContingencySection value={cont} onChange={(v) => setCont(v.on && !v.rate ? { on: true, rate: contingencyFor(head).rate } : v)} base={contingency.base} amount={contingency.contingency} expense={expense} />
+                <ContingencySection rate={contRate} onRate={setContRate} base={contingency.base} amount={contingency.contingency} expense={expense} />
               </Card>
-            ) : (
-              <p className="px-1 text-xs text-subtle">{t('contingency.notAllowed')}</p>
-            ))}
+            )}
 
             {h.type === 'NORMAL' && (
               <Card className="p-4">

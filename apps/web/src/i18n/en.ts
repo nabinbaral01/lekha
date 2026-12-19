@@ -34,7 +34,7 @@ const en: typeof ne = {
   },
   side: { DR: 'Dr', CR: 'Cr' },
   contingency: {
-    title: 'Contingency', allow: 'Can this head use contingency?', allowHint: 'Tick and enter the percentage. Saved at once.', use: 'Keep back contingency on this payment', rate: 'Contingency (%)', base: 'Cost without VAT',
+    title: 'Contingency', allow: 'Can this head use contingency?', allowHint: 'Tick and enter the percentage. Saved at once.', use: 'Deduct contingency', headFirst: 'Choose the expense head first.', rate: 'Contingency (%)', base: 'Cost without VAT',
     help: 'Contingency is a percentage of the cost without VAT. It is spent from this head on top of the bill, but stays in the bank; the payee still gets the bill less tax. To spend it later, use Debit/Credit: debit Contingency, credit Bank.',
     notAllowed: 'This head does not use contingency. The admin can tick it in Settings → Budget.',
   },
@@ -233,6 +233,7 @@ const en: typeof ne = {
     CORRECTION_TAX_SPLIT: 'The tax of this voucher was deposited in separate parts, so the tax amounts cannot be changed here.',
     CORRECTION_NEGATIVE: 'After this correction "{{account}}" becomes Rs. {{balance}}. Save only if that is right.',
     SALARY_NEGATIVE: 'The deduction is more than the salary and allowance.', SALARY_CATEGORY_IN_USE: 'There are workers in this category. Move them to another category first.',
+    CONTINGENCY_RATE_REQUIRED: 'Enter the contingency percentage (0.01 to 50).',
     CONTINGENCY_NOT_ALLOWED: '"{{account}}" does not use contingency. Tick it in Settings → Budget (only for Internal - Capital expenditure).',
     OPENING_NOT_FOR_EXPENSE: 'Expense heads have no opening balance.',
     OPENING_AFTER_APPROVAL: 'Opening balances cannot change after vouchers are approved.',

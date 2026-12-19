@@ -31,6 +31,8 @@ export interface PaymentPayeeInput {
   billDateBs?: string;
   gross: bigint;
   vatIncluded: boolean;
+  /** Contingency is kept back on this bill (at payment.contingencyBp). */
+  contingency?: boolean;
   taxCode: string;
   tdsOverride?: bigint;
   tdsOverrideReason?: string;
@@ -224,6 +226,7 @@ export class VouchersService {
           billDateBs: pi.billDateBs ?? '',
           gross: pi.gross,
           vatIncluded: pi.vatIncluded,
+          contingency: !!pi.contingency,
           taxCode: rule.code,
           taxRateBp: rule.rateBp,
           tds: rowTds,
@@ -234,10 +237,12 @@ export class VouchersService {
       }
       const head = (await this.accountsById(tx, orgId, [p.expenseAccountId])).get(p.expenseAccountId);
       let contingency: { accountId: string; amount: bigint } | undefined;
-      if (p.contingencyBp) {
+      const counted = p.payees.filter((x) => x.contingency);
+      if (counted.length && !p.contingencyBp) throw fail('CONTINGENCY_RATE_REQUIRED');
+      if (p.contingencyBp && counted.length) {
         if (fund.source !== 'INTERNAL' || fund.nature !== 'CAPITAL' || !head?.contingencyBp) throw fail('CONTINGENCY_NOT_ALLOWED', { account: head ? `${head.code} ${head.nameNe}` : '' });
         contingencyBp = p.contingencyBp;
-        const { contingency: amount } = computeContingency({ bills: p.payees.map((x) => ({ bill: x.gross, vatIncluded: x.vatIncluded })), rateBp: contingencyBp, vatRateBp: org.vatRateBp, rounding: org.tdsRounding });
+        const { contingency: amount } = computeContingency({ bills: counted.map((x) => ({ bill: x.gross, vatIncluded: x.vatIncluded })), rateBp: contingencyBp, vatRateBp: org.vatRateBp, rounding: org.tdsRounding });
         contingency = { accountId: (await this.contingencyAccount(tx, orgId)).id, amount };
       }
       const src: SourceCols = { activityNo: p.activityNo || head?.activityNo, componentNo: p.componentNo, src1Agency: p.src1Agency, src1Method: p.src1Method, src2Agency: p.src2Agency, src2Method: p.src2Method };

@@ -385,6 +385,7 @@ model VoucherPayee {
   billDateBs String  @default("")
   gross      BigInt
   vatIncluded Boolean @default(false)
+  contingency Boolean @default(false) // this bill counts towards the voucher's contingency
   taxCode    String?
   taxRateBp  Int     @default(0)
   tds        BigInt  @default(0)

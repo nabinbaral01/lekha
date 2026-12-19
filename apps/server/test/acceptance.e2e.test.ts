@@ -743,7 +743,7 @@ test('salary: categories, workers and months can be added, edited and removed, a
 test('contingency on an internal capital head: figures of the paper voucher, only where it is ticked', async () => {
   const acc = (await as('admin').post('/accounts', { kind: 'EXPENSE', code: '31159', activityNo: '77', nameNe: 'खानेपानी टंकी मर्मत', nameEn: 'Water tank repair', nature: 'CAPITAL' })).body;
   await as('admin').post('/budget-entries', { fiscalYearId: fy, fundId: capitalFund, type: 'APPROPRIATION', accountId: acc.id, amount: '2000000', note: 'test' }).expect(201);
-  const form = (contingencyBp?: number, more: object = {}) => ({ dateBs: '2083.03.15', narration: 'टंकी मर्मत', mode: 'PAYMENT', confirmDuplicate: true, payment: { expenseAccountId: acc.id, contingencyBp, payees: [{ payeeId: payee.vatFirm, gross: '910066', vatIncluded: true, taxCode: 'VAT_SUPPLIER' }], ...more } });
+  const form = (contingencyBp?: number, more: object = {}) => ({ dateBs: '2083.03.15', narration: 'टंकी मर्मत', mode: 'PAYMENT', confirmDuplicate: true, payment: { expenseAccountId: acc.id, contingencyBp, payees: [{ payeeId: payee.vatFirm, gross: '910066', vatIncluded: true, taxCode: 'VAT_SUPPLIER', contingency: !!contingencyBp }], ...more } });
   const url = `/funds/${capitalFund}/vouchers`;
   expect((await as('lekha').post(url, form(400))).body.code).toBe('CONTINGENCY_NOT_ALLOWED');
   expect((await as('lekha').patch(`/accounts/${acc.id}`, { contingencyBp: 400 })).status).toBe(403);
@@ -768,6 +768,12 @@ test('contingency on an internal capital head: figures of the paper voucher, onl
   const balance = async () => (await as('lekha').get(`/funds/${capitalFund}/account-balances?fy=${fy}`)).body.find((a: { id: string }) => a.id === held.id).balance;
   expect(await balance()).toBe('-32215.00'); // still owed to the work, lying in the bank
   expect((await as('admin').get(`/reports/trial-balance?fy=${fy}`)).body.balanced).toBe(true);
+
+  // Only the ticked bills count; a tick needs a rate.
+  const two = (a: boolean, b: boolean, rate?: number) => form(rate, { payees: [{ payeeId: payee.vatFirm, gross: '910066', vatIncluded: true, taxCode: 'VAT_SUPPLIER', contingency: a }, { payeeId: payee.firm, gross: '10000', vatIncluded: false, taxCode: 'NON_VAT_FIRM', contingency: b }] });
+  const total = async (b: object) => (await as('lekha').post(`${url}/preview`, b)).body.total;
+  expect([await total(two(true, false, 400)), await total(two(false, true, 400)), await total(two(true, true, 400)), await total(two(false, false, 400))]).toEqual(['952281.00', '920466.00', '952681.00', '920066.00']);
+  expect((await as('lekha').post(`${url}/preview`, two(true, false))).body.code).toBe('CONTINGENCY_RATE_REQUIRED');
 
   // Another rate, and a correction that takes it off again.
   expect((await as('lekha').post(`${url}/preview`, form(250))).body.total).toBe('930201.00'); // 20,134.20 → 20,135
