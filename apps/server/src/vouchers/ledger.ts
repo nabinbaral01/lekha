@@ -15,18 +15,21 @@ function dateFilter(r: DateRange) {
   return Prisma.sql`${r.fromAd ? Prisma.sql`AND v."dateAd" >= ${r.fromAd}` : Prisma.empty} ${r.toAd ? Prisma.sql`AND v."dateAd" <= ${r.toAd}` : Prisma.empty}`;
 }
 
-/** Net (DR − CR) of approved lines per account. fundId null = all funds (shared bank account). */
+/** One fund, several together, or null = all funds (shared bank account). */
+export type FundScope = string | string[] | null;
+
+/** Net (DR − CR) of approved lines per account. */
 export async function netByAccount(
   tx: Tx,
   fiscalYearId: string,
-  fundId: string | null,
+  fundId: FundScope,
   opts: DateRange & { kinds?: string[]; accountIds?: string[]; excludeVoucherId?: string } = {},
 ): Promise<Map<string, bigint>> {
   const rows = await tx.$queryRaw<{ accountId: string; net: bigint }[]>`
     SELECT l."accountId", SUM(CASE WHEN l.side = 'DR' THEN l.amount ELSE -l.amount END)::bigint AS net
     FROM "VoucherLine" l JOIN "Voucher" v ON v.id = l."voucherId"
     WHERE v.status = 'APPROVED' AND v."fiscalYearId" = ${fiscalYearId}
-      ${fundId ? Prisma.sql`AND v."fundId" = ${fundId}` : Prisma.empty}
+      ${fundId ? Prisma.sql`AND v."fundId" IN (${Prisma.join([fundId].flat())})` : Prisma.empty}
       ${opts.kinds?.length ? Prisma.sql`AND l."accountKind"::text IN (${Prisma.join(opts.kinds)})` : Prisma.empty}
       ${opts.accountIds?.length ? Prisma.sql`AND l."accountId" IN (${Prisma.join(opts.accountIds)})` : Prisma.empty}
       ${opts.excludeVoucherId ? Prisma.sql`AND v.id <> ${opts.excludeVoucherId}` : Prisma.empty}
@@ -53,11 +56,11 @@ export async function allocations(tx: Tx, fiscalYearId: string, fundId: string):
   return new Map(rows.map((r) => [r.accountId, r._sum.amount ?? 0n]));
 }
 
-/** Opening balances (DR positive) per account; fundId null = all funds. */
-export async function openings(tx: Tx, fiscalYearId: string, fundId: string | null): Promise<Map<string, bigint>> {
+/** Opening balances (DR positive) per account. */
+export async function openings(tx: Tx, fiscalYearId: string, fundId: FundScope): Promise<Map<string, bigint>> {
   const rows = await tx.openingBalance.groupBy({
     by: ['accountId'],
-    where: { fiscalYearId, ...(fundId ? { fundId } : {}) },
+    where: { fiscalYearId, ...(fundId ? { fundId: { in: [fundId].flat() } } : {}) },
     _sum: { amount: true },
   });
   return new Map(rows.map((r) => [r.accountId, r._sum.amount ?? 0n]));

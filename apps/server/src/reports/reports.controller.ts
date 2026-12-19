@@ -17,6 +17,13 @@ export class ReportsController {
     return this.svc.cashBook(a, fundId, p.fy, p.from, p.to);
   }
 
+  /** Capital and recurrent funds of one source (आन्तरिक or अनुदान) in one book. */
+  @Get('cash-book/source/:source')
+  sourceCashBook(@CurrentActor() a: Actor, @Param('source') source: string, @Query() q: unknown) {
+    const p = parse(rangeQuery, q);
+    return this.svc.cashBook(a, { source: parse(z.enum(['INTERNAL', 'GRANT']), source) }, p.fy, p.from, p.to);
+  }
+
   /** Consolidated bank-cash book of all 4 funds (true balance of the shared bank account). */
   @Roles('SUPER_ADMIN', 'AUDITOR')
   @Get('cash-book')

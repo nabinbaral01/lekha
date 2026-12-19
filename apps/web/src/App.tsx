@@ -6,7 +6,7 @@ import { Home, Login, SourcePage } from './pages/Home';
 import VoucherEntry from './pages/VoucherEntry';
 import CorrectVoucher from './pages/CorrectVoucher';
 import { VoucherList, VoucherView } from './pages/Vouchers';
-import { BudgetStatement, CashBook, ConsolidatedCashBook, FundDashboard, NextPhase, TdsPage } from './pages/Reports';
+import { BudgetStatement, CashBook, ConsolidatedCashBook, FundDashboard, NextPhase, SourceCashBook, TdsPage } from './pages/Reports';
 import Admin, { AuditPage } from './pages/Admin';
 import IncomePage from './pages/Income';
 import SalaryPage from './pages/Salary';
@@ -23,6 +23,7 @@ export default function App() {
         <Route path="salary" element={<SalaryPage />} />
         <Route path="f/:source" element={<SourcePage />} />
         <Route path="f/:source/income" element={<IncomePage />} />
+        <Route path="f/:source/cash-book" element={<SourceCashBook />} />
         <Route path="f/:source/:nature" element={<FundLayout />}>
           <Route index element={<FundDashboard />} />
           {can.write && <Route path="vouchers/new" element={<VoucherEntry />} />}

@@ -2,7 +2,7 @@ import { FormEvent, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Building2, CalendarClock, Clock, Coins, Gift, Hammer, Landmark, Receipt, Users, Wrench } from 'lucide-react';
+import { ArrowRight, BookOpen, Building2, CalendarClock, Clock, Coins, Gift, Hammer, Landmark, Receipt, Users, Wrench } from 'lucide-react';
 import { BS_MONTHS_EN, BS_MONTHS_NE, diffBsDays, parseAmount, todayBs } from '@pa/core';
 import { api } from '../lib/api';
 import { useSession } from '../lib/session';
@@ -287,6 +287,31 @@ export function SourcePage() {
             )}
           </Card>
         </Link>
+      </div>
+
+      {/* The cash book straight from here: each fund on its own, or both in one. */}
+      <h2 className="mb-3 mt-8 text-xl font-semibold">{t('nav.cashBook')}</h2>
+      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+        {([['CAPITAL'], ['RECURRENT'], ['CAPITAL', 'RECURRENT']] as const).map((natures) => {
+          const both = natures.length === 2;
+          const funds = (s.data ?? []).filter((x) => x.fund.source === SRC && (natures as readonly string[]).includes(x.fund.nature));
+          return (
+            <Link key={natures.join()} to={both ? `/f/${source}/cash-book` : `/f/${source}/${natures[0].toLowerCase()}/cash-book`} className="group">
+              <Card className={cx('flex h-full items-center gap-4 p-5 transition group-hover:border-primary group-hover:shadow-md', both && 'border-primary/50')}>
+                <div className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-xl', both ? 'bg-primary text-primary-fg' : 'bg-primary-soft text-primary')}>
+                  <BookOpen className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-lg font-semibold">{both ? t('cashBook.merged') : t(`nav.${natures[0]}`)}</div>
+                  <div className="text-sm text-subtle">
+                    {t('cashBook.bank')} {t('cashBook.balance')}: <span className="tabular-nums">{paisa(funds.reduce((a, x) => a + P(x.bank), 0n))}</span>
+                  </div>
+                </div>
+                <ArrowRight className="ml-auto h-5 w-5 text-subtle transition group-hover:translate-x-1 group-hover:text-primary" />
+              </Card>
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

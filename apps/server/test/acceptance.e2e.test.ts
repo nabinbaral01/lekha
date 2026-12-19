@@ -785,6 +785,30 @@ test('contingency on an internal capital head: figures of the paper voucher, onl
   await as('admin').patch('/organization', { editFinalised: false });
 });
 
+test('cash book of a source: capital and recurrent merged, for every user, summing to the two books', async () => {
+  const meta = (await as('admin').get('/meta')).body;
+  const cents = (x: string) => BigInt(x.replace('.', ''));
+  type Book = { opening: { bank: string }; closing: { bank: string; cash: string }; totals: { budgetExpense: string }; months: { rows: { voucherId: string; dateBs: string; bankBalance: string; fund: { source: string } }[] }[] };
+  for (const source of ['INTERNAL', 'GRANT']) {
+    const ids = meta.funds.filter((f: { source: string }) => f.source === source).map((f: { id: string }) => f.id);
+    for (const range of ['', '&from=2082.05.01&to=2082.12.15']) {
+      const one: Book[] = [];
+      for (const id of ids) one.push((await as('lekha').get(`/reports/cash-book/${id}?fy=${fy}${range}`)).body);
+      const r = await as('lekha').get(`/reports/cash-book/source/${source}?fy=${fy}${range}`);
+      expect(r.status).toBe(200);
+      const both: Book = r.body;
+      const sum = (f: (b: Book) => string) => one.reduce((s, b) => s + cents(f(b)), 0n);
+      for (const f of [(b: Book) => b.opening.bank, (b: Book) => b.closing.bank, (b: Book) => b.closing.cash, (b: Book) => b.totals.budgetExpense]) expect(cents(f(both))).toBe(sum(f));
+      const rows = (b: Book) => b.months.flatMap((m) => m.rows);
+      expect(rows(both).map((x) => x.voucherId).sort()).toEqual(one.flatMap(rows).map((x) => x.voucherId).sort());
+      expect(rows(both).map((x) => x.dateBs)).toEqual(rows(both).map((x) => x.dateBs).sort());
+      if (rows(both).length) expect(rows(both).at(-1)!.bankBalance).toBe(both.closing.bank);
+    }
+  }
+  expect((await as('lekha').get(`/reports/cash-book/source/OTHER?fy=${fy}`)).status).toBe(400);
+  expect((await as('lekha').get(`/reports/cash-book?fy=${fy}`)).status).toBe(403); // all funds: admin and auditor only
+});
+
 // Last on purpose: it leaves the shared bank account below zero.
 test('a payment above the bank balance can be finalised once confirmed, and the confirmation is audited', async () => {
   const amount = '999999999';

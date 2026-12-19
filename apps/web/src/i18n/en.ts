@@ -81,7 +81,7 @@ const en: typeof ne = {
   payeeForm: { type: 'Type', FIRM: 'Firm / company', INDIVIDUAL: 'Individual', STAFF: 'Staff', GOVERNMENT: 'Government body', OTHER: 'Other', vatRegistered: 'VAT registered', bankName: 'Bank', branch: 'Branch', addNew: 'Add new "{{name}}"', phone: 'Phone', address: 'Address' },
   list: { searchHint: 'Voucher no., narration or payee', newVoucher: 'New voucher' },
   cashBook: {
-    title: 'Bank-Cash Book', opening: 'Opening balance', desc: 'Description', cash: 'Cash balance', bank: 'Bank', debit: 'Debit', credit: 'Credit', cheque: 'Cheque no.', balance: 'Balance',
+    title: 'Bank-Cash Book', merged: 'Capital + Recurrent (both together)', opening: 'Opening balance', desc: 'Description', cash: 'Cash balance', bank: 'Bank', debit: 'Debit', credit: 'Credit', cheque: 'Cheque no.', balance: 'Balance',
     budgetExp: 'Budget expense', advance: 'Advance', given: 'Given', settled: 'Settled', misc: 'Miscellaneous', monthTotal: 'Month total', carried: 'Balance carried forward', yearTotal: 'Year total',
     balanceCheck: 'Balance check (सन्तुलन)', dr: 'Dr', cr: 'Cr',
     accountsHead: 'Head of Accounts', officeHead: 'Office Chief', closing: 'Closing balance',

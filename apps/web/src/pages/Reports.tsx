@@ -1,5 +1,5 @@
 import { ReactNode, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Pencil, Printer, Receipt } from 'lucide-react';
@@ -144,8 +144,8 @@ function BalanceCheck({ totals: c }: { totals: Cols }) {
   );
 }
 
-/** बैंक नगदी किताब — same columns as the office's book. fundId undefined = consolidated (all funds). */
-export function CashBookView({ fundId, title, crumb }: { fundId?: string; title: ReactNode; crumb: ReactNode }) {
+/** बैंक नगदी किताब — same columns as the office's book. fundId: one fund; source: its capital and recurrent funds merged; neither: all funds. */
+export function CashBookView({ fundId, source, title, crumb }: { fundId?: string; source?: 'INTERNAL' | 'GRANT'; title: ReactNode; crumb: ReactNode }) {
   const { t } = useTranslation();
   const { fy, meta, can } = useSession();
   const canCorrect = can.admin && !!meta?.org.editFinalised;
@@ -153,8 +153,8 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const q = useQuery({
-    queryKey: ['cash-book', fundId ?? 'all', fy?.id, from, to],
-    queryFn: () => api<CashBookData>(`/reports/cash-book${fundId ? `/${fundId}` : ''}?fy=${fy!.id}${range(from, to)}`),
+    queryKey: ['cash-book', fundId ?? source ?? 'all', fy?.id, from, to],
+    queryFn: () => api<CashBookData>(`/reports/cash-book${fundId ? `/${fundId}` : source ? `/source/${source}` : ''}?fy=${fy!.id}${range(from, to)}`),
     enabled: !!fy,
   });
   const z = (m: Money) => (parseAmount(m) === 0n ? '' : money(m));
@@ -239,7 +239,7 @@ export function CashBookView({ fundId, title, crumb }: { fundId?: string; title:
                             <Pencil className="h-3.5 w-3.5" />
                           </Link>
                         )}
-                        {!fundId && <span className="block text-[10px] text-subtle">{t(`nav.${r.fund.source}`)}/{t(`nav.${r.fund.nature}`).split(' ')[0]}</span>}
+                        {!fundId && <span className="block text-[10px] text-subtle">{!source && `${t(`nav.${r.fund.source}`)}/`}{t(`nav.${r.fund.nature}`).split(' ')[0]}</span>}
                       </td>
                       {/* The office wants the head, not the description; the description stays on the voucher (and on hover). */}
                       <td title={r.narration}><HeadNames heads={r.heads} /></td>
@@ -298,6 +298,22 @@ export function CashBook() {
   const { fund } = useFund();
   const { name } = useFmt();
   return <CashBookView fundId={fund.id} title={name(fund)} crumb={<FundCrumb page={t('nav.cashBook')} />} />;
+}
+
+/** आन्तरिक or अनुदान: पूँजीगत and चालु in one book. */
+export function SourceCashBook() {
+  const { t } = useTranslation();
+  const { source = '' } = useParams();
+  const src = source.toUpperCase();
+  if (src !== 'INTERNAL' && src !== 'GRANT') return null;
+  return (
+    <CashBookView
+      key={src}
+      source={src}
+      title={`${t(`nav.${src}`)} - ${t('cashBook.merged')}`}
+      crumb={<Breadcrumb items={[{ label: t(`nav.${src}`), to: `/f/${source}` }, { label: t('nav.cashBook') }]} />}
+    />
+  );
 }
 
 export function ConsolidatedCashBook() {

@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma.service';
 import type { Actor } from '../common/actor';
 import { NotFound } from '../common/errors';
 import { adDate } from '../master/fiscal';
-import { allocations, netByAccount, openings, voucherHeads } from '../vouchers/ledger';
+import { type FundScope, allocations, netByAccount, openings, voucherHeads } from '../vouchers/ledger';
 
 type Cols = CashBookColumns;
 const zero = (): Cols => ({ cashDr: 0n, cashCr: 0n, bankDr: 0n, bankCr: 0n, budgetExpense: 0n, advanceGiven: 0n, advanceSettled: 0n, miscDr: 0n, miscCr: 0n });
@@ -27,12 +27,14 @@ export class ReportsService {
   }
 
   /**
-   * बैंक नगदी किताब. fundId null = consolidated across all funds (true balance of the shared bank account).
+   * बैंक नगदी किताब. fundId null = consolidated across all funds (true balance of the shared bank account);
+   * a source (आन्तरिक / अनुदान) = its capital and recurrent funds merged.
    * Opening row "मौज्दात जिम्मेवारी", then every approved voucher in date order with running cash and
    * bank balances to the paisa, monthly totals and carried-forward balances.
    */
-  async cashBook(actor: Actor, fundId: string | null, fiscalYearId: string, fromBs?: string, toBs?: string) {
-    const { fy, fund, org } = await this.scope(actor, fundId, fiscalYearId);
+  async cashBook(actor: Actor, of: string | null | { source: 'INTERNAL' | 'GRANT' }, fiscalYearId: string, fromBs?: string, toBs?: string) {
+    const { fy, fund, org } = await this.scope(actor, typeof of === 'string' ? of : null, fiscalYearId);
+    const fundId: FundScope = of && typeof of === 'object' ? (await this.prisma.fund.findMany({ where: { orgId: actor.orgId, source: of.source }, select: { id: true } })).map((f) => f.id) : of;
     const accounts = await this.prisma.ledgerAccount.findMany({ where: { orgId: actor.orgId, kind: { in: ['BANK', 'CASH'] } } });
     const bankIds = new Set(accounts.filter((a) => a.kind === 'BANK').map((a) => a.id));
     const cashIds = new Set(accounts.filter((a) => a.kind === 'CASH').map((a) => a.id));
@@ -49,7 +51,7 @@ export class ReportsService {
     const opening = { cash, bank, dateBs: fromBs ?? (await this.openingDate(fy.id, fundId)) ?? fy.startBs };
 
     const vouchers = await this.prisma.voucher.findMany({
-      where: { orgId: actor.orgId, fiscalYearId: fy.id, status: 'APPROVED', ...(fundId ? { fundId } : {}), dateAd: { ...(fromAd ? { gte: fromAd } : {}), ...(toAd ? { lte: toAd } : {}) } },
+      where: { orgId: actor.orgId, fiscalYearId: fy.id, status: 'APPROVED', ...(fundId ? { fundId: { in: [fundId].flat() } } : {}), dateAd: { ...(fromAd ? { gte: fromAd } : {}), ...(toAd ? { lte: toAd } : {}) } },
       include: { lines: true, fund: { select: { source: true, nature: true } } },
       orderBy: [{ dateAd: 'asc' }, { fundId: 'asc' }, { number: 'asc' }],
     });
@@ -82,8 +84,8 @@ export class ReportsService {
     };
   }
 
-  private async openingDate(fiscalYearId: string, fundId: string | null) {
-    const o = await this.prisma.openingBalance.findFirst({ where: { fiscalYearId, ...(fundId ? { fundId } : {}) }, orderBy: { dateBs: 'asc' } });
+  private async openingDate(fiscalYearId: string, fundId: FundScope) {
+    const o = await this.prisma.openingBalance.findFirst({ where: { fiscalYearId, ...(fundId ? { fundId: { in: [fundId].flat() } } : {}) }, orderBy: { dateBs: 'asc' } });
     return o?.dateBs;
   }
 
